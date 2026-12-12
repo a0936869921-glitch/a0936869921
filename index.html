@@ -27,6 +27,7 @@
   th:first-child, td:first-child { text-align: left; }
   th { position: sticky; top: 0; background: Canvas; }
   tr.large { background: rgba(255, 180, 0, .25); font-weight: 700; }
+  tr.touch { background: rgba(255, 180, 0, .25); font-weight: 700; }
   .up { color: #d32f2f; } .down { color: #2e7d32; }
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
@@ -38,7 +39,7 @@
 </head>
 <body>
 <h1>CK誌台股天書</h1>
-<div class="meta">台股大單監控（單筆 300 張以上）｜監控 55 檔權值／ETF／上櫃熱門股，每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林為盤後篩選（2026-12-11 收盤）。</div>
+<div class="meta">台股大單監控（單筆 300 張以上）｜監控 55 檔權值／ETF／上櫃熱門股，每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
 
 <nav class="tabs" id="tabs">
   <button type="button" data-tab="large" class="active">大單監控</button>
@@ -109,23 +110,65 @@ async function load() {
     summary.innerHTML = `<span class="error">載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;
   }
 }
+let currentTab = "large";
 load();
-setInterval(load, 30000);
+setInterval(() => { if (currentTab === "large") load(); }, 30000);
 
 /* OBV / 布林通道盤後篩選 */
 let indicators = null;
-let currentTab = "large";
+let liveData = null;
+let liveFetchedAt = 0;
+let liveByCode = new Map();
+
+async function loadLive(force) {
+  if (!force && liveData && Date.now() - liveFetchedAt < 25000) return liveData;
+  const r = await fetch("/api/live-indicators");
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  liveData = await r.json();
+  liveFetchedAt = Date.now();
+  liveByCode = new Map((liveData.quotes || []).map((q) => [q.code, q]));
+  return liveData;
+}
+setInterval(() => {
+  if (currentTab !== "large") renderIndicators(true);
+}, 30000);
+
+function livePriceCell(r) {
+  const q = liveByCode.get(r.code);
+  if (!q || !q.available) return "<td>—</td><td>—</td>";
+  const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
+  const sign = q.change > 0 ? "+" : "";
+  return `<td>${fmt(q.price)}</td><td class="${cls}">${q.changePct === null ? "—" : sign + q.changePct + "%"}</td>`;
+}
+function obvLiveCells(r) {
+  const q = liveByCode.get(r.code);
+  if (!q || !q.available) return "<td>—</td><td>—</td>";
+  const dir = q.obvDirection > 0 ? "▲ 往上" : q.obvDirection < 0 ? "▼ 往下" : "— 持平";
+  const cls = q.obvDirection > 0 ? "up" : q.obvDirection < 0 ? "down" : "";
+  return `<td>${fmt(q.totalLots)}</td><td class="${cls}">${dir}（${fmt(q.obvEstimateLots)} 張）</td>`;
+}
+function bollingerLive(r) {
+  const q = liveByCode.get(r.code);
+  if (!q || !q.available || r.upper === r.lower) return { pctB: null, status: "—", touch: false };
+  const pctB = +(((q.price - r.lower) / (r.upper - r.lower))).toFixed(3);
+  let status = "軌道內", touch = false;
+  if (q.price >= r.upper) { status = "突破上緣"; touch = true; }
+  else if (q.price >= r.upper * 0.99) { status = "觸及上緣"; touch = true; }
+  else if (q.price <= r.lower) { status = "跌破下緣"; touch = true; }
+  else if (q.price <= r.lower * 1.01) { status = "觸及下緣"; touch = true; }
+  return { pctB, status, touch };
+}
 
 const VIEWS = {
   obv: {
     title: "OBV 上升",
     key: "obv_uptrend",
-    head: ["代號／名稱", "市場", "收盤價", "OBV 強度", "20 日漲幅", "20 日均量（張）"],
+    head: ["代號／名稱", "市場", "12/11 收盤", "即時價", "即時漲跌幅", "今日累積量（張）", "今日量能方向（OBV 估算）", "OBV 強度", "20 日漲幅", "20 日均量（張）"],
     row: (r) => {
       const cls = r.price_pct_20d > 0 ? "up" : r.price_pct_20d < 0 ? "down" : "";
       const sign = r.price_pct_20d > 0 ? "+" : "";
       return `<td>${esc(r.code)} ${esc(r.name)}</td><td>${marketName(r.market)}</td>
-        <td>${fmt(r.close)}</td><td>${fmt(r.obv_strength)}</td>
+        <td>${fmt(r.close)}</td>${livePriceCell(r)}${obvLiveCells(r)}<td>${fmt(r.obv_strength)}</td>
         <td class="${cls}">${sign}${fmt(r.price_pct_20d)}%</td>
         <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`;
     },
@@ -133,20 +176,24 @@ const VIEWS = {
   lower: {
     title: "布林下緣",
     key: "bollinger_lower",
-    head: ["代號／名稱", "市場", "收盤價", "%B", "下軌", "上軌", "20 日均量（張）"],
-    row: (r) => `<td>${esc(r.code)} ${esc(r.name)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}</td>
-      <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td><td>${fmt(r.pct_b)}</td>
+    head: ["代號／名稱", "市場", "12/11 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "12/11 %B", "下軌", "上軌", "20 日均量（張）"],
+    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
+      <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
+      <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
       <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
-      <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`,
+      <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`; },
+    rowClass: (r) => bollingerLive(r).touch ? "touch" : "",
   },
   upper: {
     title: "布林上緣",
     key: "bollinger_upper",
-    head: ["代號／名稱", "市場", "收盤價", "%B", "下軌", "上軌", "20 日均量（張）"],
-    row: (r) => `<td>${esc(r.code)} ${esc(r.name)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}</td>
-      <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td><td>${fmt(r.pct_b)}</td>
+    head: ["代號／名稱", "市場", "12/11 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "12/11 %B", "下軌", "上軌", "20 日均量（張）"],
+    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
+      <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
+      <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
       <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
-      <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`,
+      <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`; },
+    rowClass: (r) => bollingerLive(r).touch ? "touch" : "",
   },
 };
 
@@ -158,30 +205,41 @@ async function loadIndicators() {
   return indicators;
 }
 
-async function renderIndicators() {
+async function renderIndicators(forceLive) {
   const view = VIEWS[currentTab];
   const summary = document.getElementById("ind-summary");
   try {
     const data = await loadIndicators();
+    let liveError = "";
+    try { await loadLive(forceLive); } catch (e) { liveError = e.message; }
     const q = document.getElementById("search").value.trim().toLowerCase();
     const all = data[view.key] || [];
     const rows = q
       ? all.filter((r) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
       : all;
+    const liveNote = liveError
+      ? `｜即時資料載入失敗：${liveError}`
+      : liveData
+        ? `｜即時版：${liveData.marketStatus}，更新 ${new Date(liveData.updatedAt).toLocaleString("zh-TW", { hour12: false })}，候選 ${liveData.count} 檔、取得 ${liveData.availableCount} 檔` +
+          (liveData.missingCount ? `、抓不到 ${liveData.missingCount} 檔` : "")
+        : "";
     summary.textContent =
-      `${view.title}｜資料日期 ${data.as_of} 收盤（盤後篩選，非盤中即時）｜共 ${all.length} 檔` +
-      (q ? `｜搜尋結果 ${rows.length} 檔` : "");
+      `${view.title}｜清單資料日期 ${data.as_of} 收盤（盤後篩選）｜共 ${all.length} 檔` +
+      (q ? `｜搜尋結果 ${rows.length} 檔` : "") + liveNote;
     document.getElementById("ind-head").innerHTML =
       "<tr>" + view.head.map((h) => `<th>${h}</th>`).join("") + "</tr>";
     document.getElementById("ind-rows").innerHTML = rows.length
-      ? rows.map((r) => `<tr>${view.row(r)}</tr>`).join("")
+      ? rows.map((r) => `<tr class="${view.rowClass ? view.rowClass(r) : ""}">${view.row(r)}</tr>`).join("")
       : `<tr><td colspan="${view.head.length}">沒有符合搜尋的股票。</td></tr>`;
     const d = data.definitions || {};
     document.getElementById("ind-notes").innerHTML =
       `<p>篩選範圍：${esc(d.scope || "")}</p>` +
       `<p>${esc(d.obv_uptrend || "")}</p>` +
       `<p>${esc(d.bollinger || "")}</p>` +
-      `<p>這是 ${esc(data.as_of)} 收盤後的盤後篩選結果，不是盤中即時資料；指標為落後指標，觸及布林下緣不代表買點、觸及上緣不代表賣點。非投資建議。</p>`;
+      `<p>清單是 ${esc(data.as_of)} 收盤後的盤後篩選結果；即時價、即時 %B 與今日量能方向為盤中即時版（每 30 秒更新），非交易時間顯示最後資料並標示「非盤中」。</p>` +
+      `<p>布林上軌／下軌沿用 ${esc(data.as_of)} 收盤算好的固定軌道，即時 %B = (即時價 - 下軌) / (上軌 - 下軌)，即時價格觸及或突破軌道時該列會高亮。</p>` +
+      `<p>今日量能方向是盤中 OBV 估算：sign(即時價 - 昨收) x 今日累積成交量；開盤初期量小、參考性低，正式 OBV 以收盤為準。</p>` +
+      `<p>指標為落後指標，觸及布林下緣不代表買點、觸及上緣不代表賣點。非投資建議。</p>`;
   } catch (e) {
     summary.innerHTML = `<span class="error">指標資料載入失敗：${esc(e.message)}</span>`;
   }
@@ -199,7 +257,7 @@ document.getElementById("tabs").addEventListener("click", (e) => {
   document.getElementById("search").hidden = isLarge;
   if (!isLarge) renderIndicators();
 });
-document.getElementById("search").addEventListener("input", renderIndicators);
+document.getElementById("search").addEventListener("input", () => renderIndicators(false));
 </script>
 </body>
 </html>
