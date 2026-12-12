@@ -17,7 +17,7 @@
                  border: 1px solid rgba(128,128,128,.5); background: transparent;
                  color: inherit; cursor: pointer; }
   .tabs button.active { background: #e65100; border-color: #e65100; color: #fff; font-weight: 700; }
-  .search { width: 100%; max-width: 420px; font: inherit; padding: 9px 12px;
+  .search { width: 100%; max-width: 420px; font: inherit; font-size: 16px; padding: 9px 12px;
             border-radius: 8px; border: 1px solid rgba(128,128,128,.5);
             background: transparent; color: inherit; margin-bottom: 12px; }
   .wrap { overflow-x: auto; }
@@ -32,13 +32,30 @@
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
   .badge.obv { background: #1565c0; }
-  .lookup-form { display: flex; gap: 8px; max-width: 420px; margin-bottom: 12px; }
-  .lookup-form input { flex: 1; min-width: 0; font: inherit; padding: 9px 12px;
-            border-radius: 8px; border: 1px solid rgba(128,128,128,.5);
-            background: transparent; color: inherit; text-transform: uppercase; }
-  .lookup-form button { font: inherit; padding: 9px 18px; border-radius: 8px;
+  .lookup-wrap { max-width: 460px; margin-bottom: 12px; position: relative; }
+  .lookup-form { display: flex; gap: 8px; }
+  .lookup-input-wrap { flex: 1; min-width: 0; position: relative; display: flex; }
+  .lookup-form input { flex: 1; min-width: 0; font: inherit; font-size: 16px;
+            padding: 9px 40px 9px 12px; border-radius: 8px;
+            border: 1px solid rgba(128,128,128,.5);
+            background: transparent; color: inherit; }
+  .lookup-form > button { font: inherit; font-size: 16px; padding: 9px 18px; border-radius: 8px;
             border: 1px solid #e65100; background: #e65100; color: #fff;
-            font-weight: 700; cursor: pointer; }
+            font-weight: 700; cursor: pointer; flex-shrink: 0; }
+  #lookup-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+            width: 32px; height: 32px; border: none; border-radius: 50%;
+            background: transparent; color: #888; font-size: 20px; line-height: 1;
+            cursor: pointer; padding: 0; }
+  #lookup-suggestions { list-style: none; margin: 6px 0 0; padding: 4px;
+            border: 1px solid rgba(128,128,128,.5); border-radius: 10px;
+            background: Canvas; color: CanvasText; max-height: 320px; overflow-y: auto;
+            box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+  #lookup-suggestions button { display: flex; width: 100%; gap: 10px; align-items: baseline;
+            font: inherit; font-size: 16px; text-align: left; padding: 10px 10px;
+            border: none; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+  #lookup-suggestions button:active { background: rgba(230,81,0,.15); }
+  #lookup-suggestions .s-code { font-weight: 700; min-width: 64px; }
+  #lookup-suggestions .s-market { margin-left: auto; color: #888; font-size: .85rem; }
   .quote-card { border: 1px solid rgba(128,128,128,.4); border-radius: 12px;
             padding: 14px 16px; max-width: 560px; }
   .quote-card.large { background: rgba(255, 180, 0, .25); }
@@ -64,7 +81,8 @@
   <button type="button" data-tab="upper">布林上緣（28）</button>
   <button type="button" data-tab="lookup">個股查詢</button>
 </nav>
-<input class="search" id="search" type="search" placeholder="搜尋代號或名稱（例：2330、台積電）" hidden>
+<input class="search" id="search" type="search" placeholder="搜尋代號或名稱（例：2330、台積電）"
+       autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" hidden>
 
 <section id="panel-large">
   <div class="summary" id="summary">載入中…</div>
@@ -85,12 +103,19 @@
 </section>
 
 <section id="panel-lookup" hidden>
-  <div class="lookup-form">
-    <input id="lookup-code" type="text" inputmode="text" autocomplete="off"
-           placeholder="輸入代號（例：2330、0050、00631L）" maxlength="6">
-    <button type="button" id="lookup-btn">查詢</button>
+  <div class="lookup-wrap">
+    <div class="lookup-form">
+      <div class="lookup-input-wrap">
+        <input id="lookup-code" type="text" inputmode="text" autocomplete="off"
+               autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
+               placeholder="輸入中文名稱或代號（例：台積電、2330、0050）">
+        <button type="button" id="lookup-clear" aria-label="清除輸入" hidden>&times;</button>
+      </div>
+      <button type="button" id="lookup-btn">查詢</button>
+    </div>
+    <ul id="lookup-suggestions" hidden></ul>
   </div>
-  <div class="summary" id="lookup-summary">輸入任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。</div>
+  <div class="summary" id="lookup-summary">輸入中文名稱或任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。</div>
   <div id="lookup-result"></div>
   <div class="notes">
     <p>資料來源：證交所 MIS 即時行情（免金鑰）；證交所抓不到時自動改用 Yahoo Finance 備援並標示來源，備援沒有最新一筆張數、總量口徑略有差異。</p>
@@ -313,20 +338,135 @@ async function loadLookup(code) {
     result.innerHTML = "";
   }
 }
-function submitLookup() {
-  const code = document.getElementById("lookup-code").value.trim().toUpperCase();
-  if (!code) {
-    document.getElementById("lookup-summary").innerHTML =
-      '<span class="error">請先輸入代號（例：2330、0050、00631L）。</span>';
-    return;
+/* 中文名稱索引（stocks.json，官方免金鑰開放資料產生） */
+let stockIndex = null;
+let stockIndexPromise = null;
+function loadStockIndex() {
+  if (stockIndex) return Promise.resolve(stockIndex);
+  if (!stockIndexPromise) {
+    stockIndexPromise = fetch("/stocks.json")
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then((d) => { stockIndex = d.stocks || []; return stockIndex; })
+      .catch((e) => { stockIndexPromise = null; throw e; });
   }
+  return stockIndexPromise;
+}
+function findSuggestions(raw) {
+  const q = String(raw || "").trim().replace(/\s+/g, "");
+  if (!q || !stockIndex) return [];
+  const qu = q.toUpperCase();
+  const scored = [];
+  for (const st of stockIndex) {
+    const name = st.name.replace(/\s+/g, "");
+    let score = -1;
+    if (st.code === qu) score = 0;
+    else if (name === q) score = 1;
+    else if (st.code.startsWith(qu)) score = 2;
+    else if (name.startsWith(q)) score = 3;
+    else if (name.includes(q)) score = 4;
+    else if (st.code.includes(qu)) score = 5;
+    if (score >= 0) scored.push({ st, score });
+  }
+  scored.sort((a, b) => a.score - b.score || a.st.code.localeCompare(b.st.code));
+  return scored.slice(0, 10).map((x) => x.st);
+}
+const lookupInput = document.getElementById("lookup-code");
+const lookupClear = document.getElementById("lookup-clear");
+const lookupSuggestions = document.getElementById("lookup-suggestions");
+let lookupComposing = false;
+function cursorToEnd(input) {
+  requestAnimationFrame(() => {
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) {}
+  });
+}
+function hideSuggestions() { lookupSuggestions.hidden = true; lookupSuggestions.innerHTML = ""; }
+function renderSuggestions() {
+  if (lookupComposing) return;
+  const list = findSuggestions(lookupInput.value);
+  if (!list.length) { hideSuggestions(); return; }
+  lookupSuggestions.innerHTML = list.map((st) =>
+    `<li><button type="button" data-code="${esc(st.code)}" data-name="${esc(st.name)}">` +
+    `<span class="s-code">${esc(st.code)}</span><span>${esc(st.name)}</span>` +
+    `<span class="s-market">${marketName(st.market)}</span></button></li>`).join("");
+  lookupSuggestions.hidden = false;
+}
+function refreshLookupInputUI() {
+  lookupClear.hidden = !lookupInput.value;
+  renderSuggestions();
+}
+function startLookup(code, label) {
   lookupCode = code;
-  document.getElementById("lookup-summary").textContent = `查詢 ${code} 中…`;
+  hideSuggestions();
+  document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
   loadLookup(code);
 }
+function selectSuggestion(code, name) {
+  lookupInput.value = `${code} ${name}`;
+  lookupClear.hidden = false;
+  lookupInput.focus();
+  cursorToEnd(lookupInput);
+  startLookup(code, `${code} ${name}`);
+}
+async function submitLookup() {
+  if (lookupComposing) return;
+  const raw = lookupInput.value.trim();
+  const summary = document.getElementById("lookup-summary");
+  if (!raw) {
+    summary.innerHTML = '<span class="error">請先輸入中文名稱或代號（例：台積電、2330、0050）。</span>';
+    lookupInput.focus();
+    return;
+  }
+  const leading = raw.match(/^([0-9A-Za-z]{4,6})(\s|$)/);
+  if (leading) { startLookup(leading[1].toUpperCase(), raw); return; }
+  try { await loadStockIndex(); } catch (e) { /* 索引載入失敗時仍嘗試代號查詢 */ }
+  const q = raw.replace(/\s+/g, "");
+  const exact = (stockIndex || []).find((st) => st.name.replace(/\s+/g, "") === q);
+  if (exact) { selectSuggestion(exact.code, exact.name); return; }
+  const first = findSuggestions(raw)[0];
+  if (first) { selectSuggestion(first.code, first.name); return; }
+  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { startLookup(raw.toUpperCase(), raw); return; }
+  summary.innerHTML = `<span class="error">找不到「${esc(raw)}」，請確認名稱或改輸入代號。</span>`;
+  hideSuggestions();
+}
 document.getElementById("lookup-btn").addEventListener("click", submitLookup);
-document.getElementById("lookup-code").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") submitLookup();
+lookupInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !lookupComposing && !e.isComposing && e.keyCode !== 229) submitLookup();
+});
+lookupInput.addEventListener("compositionstart", () => { lookupComposing = true; });
+lookupInput.addEventListener("compositionend", () => {
+  lookupComposing = false;
+  refreshLookupInputUI();
+});
+lookupInput.addEventListener("input", () => {
+  lookupClear.hidden = !lookupInput.value;
+  if (lookupComposing) return;
+  if (!stockIndex) loadStockIndex().then(refreshLookupInputUI).catch(() => {});
+  else renderSuggestions();
+});
+lookupInput.addEventListener("focus", () => {
+  cursorToEnd(lookupInput);
+  if (!stockIndex) loadStockIndex().then(refreshLookupInputUI).catch(() => {});
+  else if (lookupInput.value) renderSuggestions();
+});
+lookupClear.addEventListener("pointerdown", (e) => e.preventDefault());
+lookupClear.addEventListener("click", () => {
+  lookupInput.value = "";
+  lookupClear.hidden = true;
+  lookupCode = "";
+  hideSuggestions();
+  document.getElementById("lookup-result").innerHTML = "";
+  document.getElementById("lookup-summary").textContent =
+    "輸入中文名稱或任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。";
+  lookupInput.focus();
+  requestAnimationFrame(() => {
+    try { lookupInput.setSelectionRange(0, 0); } catch (e) {}
+  });
+});
+lookupSuggestions.addEventListener("pointerdown", (e) => {
+  const btn = e.target.closest("button[data-code]");
+  if (!btn) return;
+  e.preventDefault();
+  selectSuggestion(btn.dataset.code, btn.dataset.name);
 });
 
 document.getElementById("tabs").addEventListener("click", (e) => {
@@ -342,9 +482,23 @@ document.getElementById("tabs").addEventListener("click", (e) => {
   document.getElementById("panel-indicators").hidden = isLarge || isLookup;
   document.getElementById("search").hidden = isLarge || isLookup;
   if (!isLarge && !isLookup) renderIndicators();
-  if (isLookup) document.getElementById("lookup-code").focus();
+  if (isLookup) {
+    loadStockIndex().catch(() => {});
+    lookupInput.focus();
+    cursorToEnd(lookupInput);
+  }
 });
-document.getElementById("search").addEventListener("input", () => renderIndicators(false));
+let searchComposing = false;
+const searchInput = document.getElementById("search");
+searchInput.addEventListener("compositionstart", () => { searchComposing = true; });
+searchInput.addEventListener("compositionend", () => {
+  searchComposing = false;
+  renderIndicators(false);
+});
+searchInput.addEventListener("input", () => {
+  if (!searchComposing) renderIndicators(false);
+});
+searchInput.addEventListener("focus", () => cursorToEnd(searchInput));
 </script>
 </body>
 </html>
