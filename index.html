@@ -46,13 +46,19 @@
             width: 32px; height: 32px; border: none; border-radius: 50%;
             background: transparent; color: #888; font-size: 20px; line-height: 1;
             cursor: pointer; padding: 0; }
-  #lookup-suggestions { list-style: none; margin: 6px 0 0; padding: 4px;
+  #lookup-suggestions { position: absolute; top: calc(100% + 6px); left: 0; right: 0;
+            z-index: 50; list-style: none; margin: 0; padding: 4px;
             border: 1px solid rgba(128,128,128,.5); border-radius: 10px;
-            background: Canvas; color: CanvasText; max-height: 320px; overflow-y: auto;
-            box-shadow: 0 6px 20px rgba(0,0,0,.18); }
-  #lookup-suggestions button { display: flex; width: 100%; gap: 10px; align-items: baseline;
+            background: Canvas; color: CanvasText; max-height: 50vh; overflow-y: auto;
+            -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+            touch-action: pan-y; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+  #lookup-suggestions button { display: flex; width: 100%; min-height: 44px; gap: 10px;
+            align-items: center; touch-action: pan-y;
             font: inherit; font-size: 16px; text-align: left; padding: 10px 10px;
             border: none; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+  #panel-lookup { overflow-anchor: none; }
+  #lookup-summary { min-height: 1.5em; }
+  #lookup-result { min-height: 240px; }
   #lookup-suggestions button:active { background: rgba(230,81,0,.15); }
   #lookup-suggestions .s-code { font-weight: 700; min-width: 64px; }
   #lookup-suggestions .s-market { margin-left: auto; color: #888; font-size: .85rem; }
@@ -304,6 +310,15 @@ async function renderIndicators(forceLive) {
 
 /* 個股查詢 */
 let lookupCode = "";
+/* 更新查詢區 DOM 時保留捲動位置，避免頁面跳動（選取、30 秒自動更新都適用） */
+function preserveScroll(update) {
+  const y = window.scrollY;
+  update();
+  if (window.scrollY !== y) window.scrollTo(0, y);
+  requestAnimationFrame(() => {
+    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+  });
+}
 async function loadLookup(code) {
   const summary = document.getElementById("lookup-summary");
   const result = document.getElementById("lookup-result");
@@ -315,6 +330,7 @@ async function loadLookup(code) {
     const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
     const sign = q.change > 0 ? "+" : "";
     const when = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
+    preserveScroll(() => {
     summary.textContent =
       `${data.marketStatus}｜更新時間 ${when}｜資料來源：${q.sourceLabel}｜每 30 秒自動更新`;
     result.innerHTML = `<div class="quote-card${q.isLarge ? " large" : ""}">
@@ -333,9 +349,12 @@ async function loadLookup(code) {
         <div><dt>資料來源</dt><dd>${esc(q.sourceLabel)}</dd></div>
       </dl>
     </div>`;
+    });
   } catch (e) {
-    summary.innerHTML = `<span class="error">查詢失敗：${esc(e.message)}</span>`;
-    result.innerHTML = "";
+    preserveScroll(() => {
+      summary.innerHTML = `<span class="error">查詢失敗：${esc(e.message)}</span>`;
+      result.innerHTML = "";
+    });
   }
 }
 /* 中文名稱索引（stocks.json，官方免金鑰開放資料產生） */
@@ -368,7 +387,7 @@ function findSuggestions(raw) {
     if (score >= 0) scored.push({ st, score });
   }
   scored.sort((a, b) => a.score - b.score || a.st.code.localeCompare(b.st.code));
-  return scored.slice(0, 10).map((x) => x.st);
+  return scored.slice(0, 20).map((x) => x.st);
 }
 const lookupInput = document.getElementById("lookup-code");
 const lookupClear = document.getElementById("lookup-clear");
@@ -396,16 +415,22 @@ function refreshLookupInputUI() {
 }
 function startLookup(code, label) {
   lookupCode = code;
-  hideSuggestions();
-  document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
+  preserveScroll(() => {
+    hideSuggestions();
+    document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
+  });
   loadLookup(code);
 }
 function selectSuggestion(code, name) {
+  const y = window.scrollY;
   lookupInput.value = `${code} ${name}`;
   lookupClear.hidden = false;
-  lookupInput.focus();
-  cursorToEnd(lookupInput);
+  /* 選取後收鍵盤、不再 refocus，避免 iOS 把頁面捲回輸入框/跳到最上面 */
+  lookupInput.blur();
   startLookup(code, `${code} ${name}`);
+  requestAnimationFrame(() => {
+    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+  });
 }
 async function submitLookup() {
   if (lookupComposing) return;
@@ -413,18 +438,18 @@ async function submitLookup() {
   const summary = document.getElementById("lookup-summary");
   if (!raw) {
     summary.innerHTML = '<span class="error">請先輸入中文名稱或代號（例：台積電、2330、0050）。</span>';
-    lookupInput.focus();
+    lookupInput.focus({ preventScroll: true });
     return;
   }
   const leading = raw.match(/^([0-9A-Za-z]{4,6})(\s|$)/);
-  if (leading) { startLookup(leading[1].toUpperCase(), raw); return; }
+  if (leading) { lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw); return; }
   try { await loadStockIndex(); } catch (e) { /* 索引載入失敗時仍嘗試代號查詢 */ }
   const q = raw.replace(/\s+/g, "");
   const exact = (stockIndex || []).find((st) => st.name.replace(/\s+/g, "") === q);
   if (exact) { selectSuggestion(exact.code, exact.name); return; }
   const first = findSuggestions(raw)[0];
   if (first) { selectSuggestion(first.code, first.name); return; }
-  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { startLookup(raw.toUpperCase(), raw); return; }
+  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { lookupInput.blur(); startLookup(raw.toUpperCase(), raw); return; }
   summary.innerHTML = `<span class="error">找不到「${esc(raw)}」，請確認名稱或改輸入代號。</span>`;
   hideSuggestions();
 }
@@ -448,24 +473,25 @@ lookupInput.addEventListener("focus", () => {
   if (!stockIndex) loadStockIndex().then(refreshLookupInputUI).catch(() => {});
   else if (lookupInput.value) renderSuggestions();
 });
-lookupClear.addEventListener("pointerdown", (e) => e.preventDefault());
 lookupClear.addEventListener("click", () => {
-  lookupInput.value = "";
-  lookupClear.hidden = true;
-  lookupCode = "";
-  hideSuggestions();
-  document.getElementById("lookup-result").innerHTML = "";
-  document.getElementById("lookup-summary").textContent =
-    "輸入中文名稱或任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。";
-  lookupInput.focus();
+  preserveScroll(() => {
+    lookupInput.value = "";
+    lookupClear.hidden = true;
+    lookupCode = "";
+    hideSuggestions();
+    document.getElementById("lookup-result").innerHTML = "";
+    document.getElementById("lookup-summary").textContent =
+      "輸入中文名稱或任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。";
+  });
+  lookupInput.focus({ preventScroll: true });
   requestAnimationFrame(() => {
     try { lookupInput.setSelectionRange(0, 0); } catch (e) {}
   });
 });
-lookupSuggestions.addEventListener("pointerdown", (e) => {
+/* 用 click 選取：手指滑動清單時瀏覽器會取消 click，只有輕點才會選取，不擋滑動 */
+lookupSuggestions.addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-code]");
   if (!btn) return;
-  e.preventDefault();
   selectSuggestion(btn.dataset.code, btn.dataset.name);
 });
 
@@ -484,7 +510,7 @@ document.getElementById("tabs").addEventListener("click", (e) => {
   if (!isLarge && !isLookup) renderIndicators();
   if (isLookup) {
     loadStockIndex().catch(() => {});
-    lookupInput.focus();
+    lookupInput.focus({ preventScroll: true });
     cursorToEnd(lookupInput);
   }
 });
