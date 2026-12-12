@@ -32,6 +32,22 @@
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
   .badge.obv { background: #1565c0; }
+  .lookup-form { display: flex; gap: 8px; max-width: 420px; margin-bottom: 12px; }
+  .lookup-form input { flex: 1; min-width: 0; font: inherit; padding: 9px 12px;
+            border-radius: 8px; border: 1px solid rgba(128,128,128,.5);
+            background: transparent; color: inherit; text-transform: uppercase; }
+  .lookup-form button { font: inherit; padding: 9px 18px; border-radius: 8px;
+            border: 1px solid #e65100; background: #e65100; color: #fff;
+            font-weight: 700; cursor: pointer; }
+  .quote-card { border: 1px solid rgba(128,128,128,.4); border-radius: 12px;
+            padding: 14px 16px; max-width: 560px; }
+  .quote-card.large { background: rgba(255, 180, 0, .25); }
+  .quote-title { font-size: 1.15rem; font-weight: 700; margin-bottom: 2px; }
+  .quote-price { font-size: 1.8rem; font-weight: 800; line-height: 1.2; }
+  .quote-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 8px 16px; margin-top: 12px; }
+  .quote-grid dt { color: #888; font-size: .82rem; }
+  .quote-grid dd { margin: 0; font-weight: 600; }
   .notes { color: #888; font-size: .85rem; margin-top: 16px; }
   .error { color: #d32f2f; font-weight: 600; }
   [hidden] { display: none !important; }
@@ -46,6 +62,7 @@
   <button type="button" data-tab="obv">OBV 上升（122）</button>
   <button type="button" data-tab="lower">布林下緣（76）</button>
   <button type="button" data-tab="upper">布林上緣（28）</button>
+  <button type="button" data-tab="lookup">個股查詢</button>
 </nav>
 <input class="search" id="search" type="search" placeholder="搜尋代號或名稱（例：2330、台積電）" hidden>
 
@@ -64,6 +81,20 @@
     <p>限制說明：這是「最新一筆」取樣監控，兩次更新之間的大單可能漏掉，不等於完整逐筆。</p>
     <p>13:30 收盤集合競價的成交量是集合撮合量，不是單筆大單，已排除不列入。</p>
     <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
+  </div>
+</section>
+
+<section id="panel-lookup" hidden>
+  <div class="lookup-form">
+    <input id="lookup-code" type="text" inputmode="text" autocomplete="off"
+           placeholder="輸入代號（例：2330、0050、00631L）" maxlength="6">
+    <button type="button" id="lookup-btn">查詢</button>
+  </div>
+  <div class="summary" id="lookup-summary">輸入任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。</div>
+  <div id="lookup-result"></div>
+  <div class="notes">
+    <p>資料來源：證交所 MIS 即時行情（免金鑰）；證交所抓不到時自動改用 Yahoo Finance 備援並標示來源，備援沒有最新一筆張數、總量口徑略有差異。</p>
+    <p>最新一筆 300 張以上會高亮標「大單」；13:30 收盤集合競價是集合撮合量，不是單筆大單。非盤中顯示最後資料。本頁僅供資訊參考，非投資建議。</p>
   </div>
 </section>
 
@@ -130,7 +161,8 @@ async function loadLive(force) {
   return liveData;
 }
 setInterval(() => {
-  if (currentTab !== "large") renderIndicators(true);
+  if (["obv", "lower", "upper"].includes(currentTab)) renderIndicators(true);
+  if (currentTab === "lookup" && lookupCode) loadLookup(lookupCode);
 }, 30000);
 
 function livePriceCell(r) {
@@ -245,6 +277,58 @@ async function renderIndicators(forceLive) {
   }
 }
 
+/* 個股查詢 */
+let lookupCode = "";
+async function loadLookup(code) {
+  const summary = document.getElementById("lookup-summary");
+  const result = document.getElementById("lookup-result");
+  try {
+    const r = await fetch("/api/lookup?code=" + encodeURIComponent(code));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "HTTP " + r.status);
+    const q = data.quote;
+    const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
+    const sign = q.change > 0 ? "+" : "";
+    const when = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
+    summary.textContent =
+      `${data.marketStatus}｜更新時間 ${when}｜資料來源：${q.sourceLabel}｜每 30 秒自動更新`;
+    result.innerHTML = `<div class="quote-card${q.isLarge ? " large" : ""}">
+      <div class="quote-title">${esc(q.code)} ${esc(q.name)}（${marketName(q.market)}）${q.isLarge ? '<span class="badge">大單</span>' : ""}</div>
+      <div class="quote-price ${cls}">${fmt(q.price)}</div>
+      <div class="${cls}">${q.change === null ? "—" : sign + q.change}（${q.changePct === null ? "—" : sign + q.changePct + "%"}）</div>
+      <dl class="quote-grid">
+        <div><dt>開盤</dt><dd>${fmt(q.open)}</dd></div>
+        <div><dt>最高</dt><dd>${fmt(q.high)}</dd></div>
+        <div><dt>最低</dt><dd>${fmt(q.low)}</dd></div>
+        <div><dt>昨收</dt><dd>${fmt(q.prevClose)}</dd></div>
+        <div><dt>累積成交量（張）</dt><dd>${fmt(q.totalLots)}</dd></div>
+        <div><dt>最新一筆（張）</dt><dd>${q.lastLots === null ? "—（備援無此資料）" : fmt(q.lastLots) + (q.isCloseAuction ? "（收盤集合）" : "")}</dd></div>
+        <div><dt>資料日期</dt><dd>${esc(q.date || "—")}</dd></div>
+        <div><dt>資料時間</dt><dd>${esc(q.time || "—")}</dd></div>
+        <div><dt>資料來源</dt><dd>${esc(q.sourceLabel)}</dd></div>
+      </dl>
+    </div>`;
+  } catch (e) {
+    summary.innerHTML = `<span class="error">查詢失敗：${esc(e.message)}</span>`;
+    result.innerHTML = "";
+  }
+}
+function submitLookup() {
+  const code = document.getElementById("lookup-code").value.trim().toUpperCase();
+  if (!code) {
+    document.getElementById("lookup-summary").innerHTML =
+      '<span class="error">請先輸入代號（例：2330、0050、00631L）。</span>';
+    return;
+  }
+  lookupCode = code;
+  document.getElementById("lookup-summary").textContent = `查詢 ${code} 中…`;
+  loadLookup(code);
+}
+document.getElementById("lookup-btn").addEventListener("click", submitLookup);
+document.getElementById("lookup-code").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") submitLookup();
+});
+
 document.getElementById("tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-tab]");
   if (!btn) return;
@@ -252,10 +336,13 @@ document.getElementById("tabs").addEventListener("click", (e) => {
   document.querySelectorAll("#tabs button").forEach((b) =>
     b.classList.toggle("active", b === btn));
   const isLarge = currentTab === "large";
+  const isLookup = currentTab === "lookup";
   document.getElementById("panel-large").hidden = !isLarge;
-  document.getElementById("panel-indicators").hidden = isLarge;
-  document.getElementById("search").hidden = isLarge;
-  if (!isLarge) renderIndicators();
+  document.getElementById("panel-lookup").hidden = !isLookup;
+  document.getElementById("panel-indicators").hidden = isLarge || isLookup;
+  document.getElementById("search").hidden = isLarge || isLookup;
+  if (!isLarge && !isLookup) renderIndicators();
+  if (isLookup) document.getElementById("lookup-code").focus();
 });
 document.getElementById("search").addEventListener("input", () => renderIndicators(false));
 </script>
