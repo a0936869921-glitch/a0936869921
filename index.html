@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台股大單監控（單筆 300 張以上）</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
+         margin: 0; padding: 16px; line-height: 1.5; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  .meta { color: #888; font-size: .9rem; margin-bottom: 12px; }
+  .summary { font-weight: 600; margin-bottom: 12px; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .95rem; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid rgba(128,128,128,.3);
+           text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { position: sticky; top: 0; background: Canvas; }
+  tr.large { background: rgba(255, 180, 0, .25); font-weight: 700; }
+  .up { color: #d32f2f; } .down { color: #2e7d32; }
+  .badge { background: #e65100; color: #fff; border-radius: 4px;
+           padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
+  .notes { color: #888; font-size: .85rem; margin-top: 16px; }
+  .error { color: #d32f2f; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>台股大單監控（單筆 300 張以上）</h1>
+<div class="meta">監控 55 檔權值／ETF／上櫃熱門股，每 30 秒自動更新。資料來源：證交所 MIS 即時行情。</div>
+<div class="summary" id="summary">載入中…</div>
+<div class="wrap">
+<table>
+  <thead><tr>
+    <th>代號／名稱</th><th>時間</th><th>價格</th><th>漲跌</th><th>漲跌幅</th>
+    <th>總量（張）</th><th>最新一筆（張）</th>
+  </tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+</div>
+<div class="notes">
+  <p>限制說明：這是「最新一筆」取樣監控，兩次更新之間的大單可能漏掉，不等於完整逐筆。</p>
+  <p>13:30 收盤集合競價的成交量是集合撮合量，不是單筆大單，已排除不列入。</p>
+  <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
+</div>
+<script>
+const fmt = (n) => n === null || n === undefined ? "—" : n.toLocaleString("zh-TW");
+async function load() {
+  const summary = document.getElementById("summary");
+  try {
+    const r = await fetch("/api/quotes");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    const when = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
+    summary.textContent =
+      `更新時間 ${when}｜共 ${data.count} 檔｜目前大單 ${data.largeCount} 檔`;
+    document.getElementById("rows").innerHTML = data.quotes.map((q) => {
+      const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
+      const sign = q.change > 0 ? "+" : "";
+      return `<tr class="${q.isLarge ? "large" : ""}">
+        <td>${q.code} ${q.name}${q.isLarge ? '<span class="badge">大單</span>' : ""}</td>
+        <td>${q.time || "—"}</td>
+        <td>${fmt(q.price)}</td>
+        <td class="${cls}">${q.change === null ? "—" : sign + q.change}</td>
+        <td class="${cls}">${q.changePct === null ? "—" : sign + q.changePct + "%"}</td>
+        <td>${fmt(q.totalLots)}</td>
+        <td>${fmt(q.lastLots)}${q.isCloseAuction ? "（收盤集合）" : ""}</td>
+      </tr>`;
+    }).join("");
+  } catch (e) {
+    summary.innerHTML = `<span class="error">載入失敗：${e.message}，30 秒後自動重試。</span>`;
+  }
+}
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>

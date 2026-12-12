@@ -33,3 +33,16 @@ Fugle 金鑰在 https://developer.fugle.tw 的 API Key 頁面申請。
 
 執行後會印出 JSON，並寫入 `large_order_latest.json`，
 狀態存在 `large_order_state.json`。
+
+## 網頁版 app（Vercel）
+
+- `index.html`：單頁監控畫面（繁體中文、手機可看），每 30 秒自動更新，
+  顯示 55 檔報價表格，最新一筆 300 張以上的大單列會高亮。
+- `api/quotes.js`：Vercel serverless function，代理證交所 MIS 即時報價
+  （避免瀏覽器 CORS），回傳 JSON。免金鑰、無套件依賴、無 build step。
+
+部署方式：把本 repo 連結到 Vercel 專案（root directory 為 repo 根目錄），
+Vercel 會自動把 `index.html` 當首頁、`api/quotes.js` 當 serverless function。
+
+限制與程式版相同：最新一筆取樣可能漏掉兩次更新之間的大單，
+13:30 收盤集合競價不列為大單，盤後顯示最近一個交易日資料。非投資建議。
