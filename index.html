@@ -12,6 +12,14 @@
   h1 { font-size: 1.3rem; margin: 0 0 4px; }
   .meta { color: #888; font-size: .9rem; margin-bottom: 12px; }
   .summary { font-weight: 600; margin-bottom: 12px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .tabs button { font: inherit; padding: 8px 14px; border-radius: 999px;
+                 border: 1px solid rgba(128,128,128,.5); background: transparent;
+                 color: inherit; cursor: pointer; }
+  .tabs button.active { background: #e65100; border-color: #e65100; color: #fff; font-weight: 700; }
+  .search { width: 100%; max-width: 420px; font: inherit; padding: 9px 12px;
+            border-radius: 8px; border: 1px solid rgba(128,128,128,.5);
+            background: transparent; color: inherit; margin-bottom: 12px; }
   .wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .95rem; }
   th, td { padding: 8px 10px; border-bottom: 1px solid rgba(128,128,128,.3);
@@ -22,30 +30,59 @@
   .up { color: #d32f2f; } .down { color: #2e7d32; }
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
+  .badge.obv { background: #1565c0; }
   .notes { color: #888; font-size: .85rem; margin-top: 16px; }
   .error { color: #d32f2f; font-weight: 600; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <h1>CK誌台股天書</h1>
-<div class="meta">台股大單監控（單筆 300 張以上）｜監控 55 檔權值／ETF／上櫃熱門股，每 30 秒自動更新。資料來源：證交所 MIS 即時行情。</div>
-<div class="summary" id="summary">載入中…</div>
-<div class="wrap">
-<table>
-  <thead><tr>
-    <th>代號／名稱</th><th>時間</th><th>價格</th><th>漲跌</th><th>漲跌幅</th>
-    <th>總量（張）</th><th>最新一筆（張）</th>
-  </tr></thead>
-  <tbody id="rows"></tbody>
-</table>
-</div>
-<div class="notes">
-  <p>限制說明：這是「最新一筆」取樣監控，兩次更新之間的大單可能漏掉，不等於完整逐筆。</p>
-  <p>13:30 收盤集合競價的成交量是集合撮合量，不是單筆大單，已排除不列入。</p>
-  <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
-</div>
+<div class="meta">台股大單監控（單筆 300 張以上）｜監控 55 檔權值／ETF／上櫃熱門股，每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林為盤後篩選（2026-12-11 收盤）。</div>
+
+<nav class="tabs" id="tabs">
+  <button type="button" data-tab="large" class="active">大單監控</button>
+  <button type="button" data-tab="obv">OBV 上升（122）</button>
+  <button type="button" data-tab="lower">布林下緣（76）</button>
+  <button type="button" data-tab="upper">布林上緣（28）</button>
+</nav>
+<input class="search" id="search" type="search" placeholder="搜尋代號或名稱（例：2330、台積電）" hidden>
+
+<section id="panel-large">
+  <div class="summary" id="summary">載入中…</div>
+  <div class="wrap">
+  <table>
+    <thead><tr>
+      <th>代號／名稱</th><th>時間</th><th>價格</th><th>漲跌</th><th>漲跌幅</th>
+      <th>總量（張）</th><th>最新一筆（張）</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  </div>
+  <div class="notes">
+    <p>限制說明：這是「最新一筆」取樣監控，兩次更新之間的大單可能漏掉，不等於完整逐筆。</p>
+    <p>13:30 收盤集合競價的成交量是集合撮合量，不是單筆大單，已排除不列入。</p>
+    <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
+  </div>
+</section>
+
+<section id="panel-indicators" hidden>
+  <div class="summary" id="ind-summary">載入中…</div>
+  <div class="wrap">
+  <table>
+    <thead id="ind-head"></thead>
+    <tbody id="ind-rows"></tbody>
+  </table>
+  </div>
+  <div class="notes" id="ind-notes"></div>
+</section>
+
 <script>
 const fmt = (n) => n === null || n === undefined ? "—" : n.toLocaleString("zh-TW");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const marketName = (m) => m === "TWSE" ? "上市" : m === "TPEx" ? "上櫃" : (m || "—");
+
 async function load() {
   const summary = document.getElementById("summary");
   try {
@@ -59,8 +96,8 @@ async function load() {
       const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
       const sign = q.change > 0 ? "+" : "";
       return `<tr class="${q.isLarge ? "large" : ""}">
-        <td>${q.code} ${q.name}${q.isLarge ? '<span class="badge">大單</span>' : ""}</td>
-        <td>${q.time || "—"}</td>
+        <td>${esc(q.code)} ${esc(q.name)}${q.isLarge ? '<span class="badge">大單</span>' : ""}</td>
+        <td>${esc(q.time || "—")}</td>
         <td>${fmt(q.price)}</td>
         <td class="${cls}">${q.change === null ? "—" : sign + q.change}</td>
         <td class="${cls}">${q.changePct === null ? "—" : sign + q.changePct + "%"}</td>
@@ -69,11 +106,100 @@ async function load() {
       </tr>`;
     }).join("");
   } catch (e) {
-    summary.innerHTML = `<span class="error">載入失敗：${e.message}，30 秒後自動重試。</span>`;
+    summary.innerHTML = `<span class="error">載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;
   }
 }
 load();
 setInterval(load, 30000);
+
+/* OBV / 布林通道盤後篩選 */
+let indicators = null;
+let currentTab = "large";
+
+const VIEWS = {
+  obv: {
+    title: "OBV 上升",
+    key: "obv_uptrend",
+    head: ["代號／名稱", "市場", "收盤價", "OBV 強度", "20 日漲幅", "20 日均量（張）"],
+    row: (r) => {
+      const cls = r.price_pct_20d > 0 ? "up" : r.price_pct_20d < 0 ? "down" : "";
+      const sign = r.price_pct_20d > 0 ? "+" : "";
+      return `<td>${esc(r.code)} ${esc(r.name)}</td><td>${marketName(r.market)}</td>
+        <td>${fmt(r.close)}</td><td>${fmt(r.obv_strength)}</td>
+        <td class="${cls}">${sign}${fmt(r.price_pct_20d)}%</td>
+        <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`;
+    },
+  },
+  lower: {
+    title: "布林下緣",
+    key: "bollinger_lower",
+    head: ["代號／名稱", "市場", "收盤價", "%B", "下軌", "上軌", "20 日均量（張）"],
+    row: (r) => `<td>${esc(r.code)} ${esc(r.name)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}</td>
+      <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td><td>${fmt(r.pct_b)}</td>
+      <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
+      <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`,
+  },
+  upper: {
+    title: "布林上緣",
+    key: "bollinger_upper",
+    head: ["代號／名稱", "市場", "收盤價", "%B", "下軌", "上軌", "20 日均量（張）"],
+    row: (r) => `<td>${esc(r.code)} ${esc(r.name)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}</td>
+      <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td><td>${fmt(r.pct_b)}</td>
+      <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
+      <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`,
+  },
+};
+
+async function loadIndicators() {
+  if (indicators) return indicators;
+  const r = await fetch("/indicators.json");
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  indicators = await r.json();
+  return indicators;
+}
+
+async function renderIndicators() {
+  const view = VIEWS[currentTab];
+  const summary = document.getElementById("ind-summary");
+  try {
+    const data = await loadIndicators();
+    const q = document.getElementById("search").value.trim().toLowerCase();
+    const all = data[view.key] || [];
+    const rows = q
+      ? all.filter((r) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
+      : all;
+    summary.textContent =
+      `${view.title}｜資料日期 ${data.as_of} 收盤（盤後篩選，非盤中即時）｜共 ${all.length} 檔` +
+      (q ? `｜搜尋結果 ${rows.length} 檔` : "");
+    document.getElementById("ind-head").innerHTML =
+      "<tr>" + view.head.map((h) => `<th>${h}</th>`).join("") + "</tr>";
+    document.getElementById("ind-rows").innerHTML = rows.length
+      ? rows.map((r) => `<tr>${view.row(r)}</tr>`).join("")
+      : `<tr><td colspan="${view.head.length}">沒有符合搜尋的股票。</td></tr>`;
+    const d = data.definitions || {};
+    document.getElementById("ind-notes").innerHTML =
+      `<p>篩選範圍：${esc(d.scope || "")}</p>` +
+      `<p>${esc(d.obv_uptrend || "")}</p>` +
+      `<p>${esc(d.bollinger || "")}</p>` +
+      `<p>這是 ${esc(data.as_of)} 收盤後的盤後篩選結果，不是盤中即時資料；指標為落後指標，觸及布林下緣不代表買點、觸及上緣不代表賣點。非投資建議。</p>`;
+  } catch (e) {
+    summary.innerHTML = `<span class="error">指標資料載入失敗：${esc(e.message)}</span>`;
+  }
+}
+
+document.getElementById("tabs").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-tab]");
+  if (!btn) return;
+  currentTab = btn.dataset.tab;
+  document.querySelectorAll("#tabs button").forEach((b) =>
+    b.classList.toggle("active", b === btn));
+  const isLarge = currentTab === "large";
+  document.getElementById("panel-large").hidden = !isLarge;
+  document.getElementById("panel-indicators").hidden = isLarge;
+  document.getElementById("search").hidden = isLarge;
+  if (!isLarge) renderIndicators();
+});
+document.getElementById("search").addEventListener("input", renderIndicators);
 </script>
 </body>
 </html>
