@@ -129,7 +129,7 @@ def main():
         reason = None
         if not is_close_auction and last_lots >= THRESHOLD_LOTS:
             reason = f"最新一筆 {last_lots} 張"
-        elif delta >= THRESHOLD_LOTS:
+        elif not is_close_auction and delta >= THRESHOLD_LOTS:
             reason = f"5分鐘內總量增加 {delta} 張"
 
         if reason:
