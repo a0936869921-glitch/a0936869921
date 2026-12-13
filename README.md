@@ -183,3 +183,18 @@ RSI(14)、KD(9,3,3)、MACD(12,26,9)（含金叉死叉／超買超賣標示）、
   目前單一群組、無語音功能（不做假開關）。
 - `api/watchlist.js`：依 codes 批次抓證交所 MIS（免金鑰），缺漏才用 Yahoo
   備援並標示，25 秒快取、Yahoo 上限 80 次／請求、4 路並行。
+
+#### 版本自動更新（2026-12-13）
+
+- iOS 主畫面 web app 回前景時常沿用記憶體中舊頁面、不重新載入，
+  因此加入版本檢查：`index.html` 內嵌 `APP_VERSION`，`version.json`
+  回傳目前版本。頁面在 `pageshow`、回到前景（`visibilitychange`）、
+  每 5 分鐘以 `cache: no-store` 抓 `version.json` 比對，不同就自動
+  `location.reload()`；抓取失敗靜默忽略；使用者正在輸入或編輯自選時
+  延後，離開編輯／失焦後再檢查，不打斷操作。
+- **日後每次改版必須同步 bump 版本號**：`index.html` 的 `APP_VERSION`
+  與 `version.json` 的 `version` 兩處改成相同的新值，否則舊頁面不會
+  觸發更新。`vercel.json` 設定首頁與 `version.json` 不快取
+  （api 既有快取不受影響）。
+- 沒有版本檢查邏輯的舊版頁面無法自己更新，第一次需手動更新
+  （Safari 開網址或刪主畫面圖示重加），之後的新版才會自動更新。

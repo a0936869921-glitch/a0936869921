@@ -1371,5 +1371,46 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
+<script>
+// 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
+// 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
+const APP_VERSION = "2026-12-13.2";
+let versionCheckPending = false;
+let versionReloading = false;
+let versionChecking = false;
+function versionBusyEditing() {
+  const we = document.getElementById("watch-edit");
+  if (we && !we.hidden) return true;
+  const ae = document.activeElement;
+  return !!(ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable));
+}
+async function checkAppVersion() {
+  if (versionReloading || versionChecking || document.visibilityState === "hidden") return;
+  if (versionBusyEditing()) { versionCheckPending = true; return; }
+  versionCheckPending = false;
+  versionChecking = true;
+  try {
+    const r = await fetch("/version.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d && d.version && d.version !== APP_VERSION) {
+      if (versionBusyEditing()) { versionCheckPending = true; return; }
+      versionReloading = true;
+      location.reload();
+    }
+  } catch (err) { /* 抓不到版本就靜默，下次再查 */ }
+  finally { versionChecking = false; }
+}
+window.addEventListener("pageshow", () => { checkAppVersion(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkAppVersion();
+});
+document.addEventListener("focusout", () => {
+  if (versionCheckPending) setTimeout(checkAppVersion, 600);
+});
+setInterval(checkAppVersion, 5 * 60 * 1000);
+setInterval(() => { if (versionCheckPending && !versionBusyEditing()) checkAppVersion(); }, 30000);
+checkAppVersion();
+</script>
 </body>
 </html>
