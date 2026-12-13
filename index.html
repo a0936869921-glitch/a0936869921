@@ -75,6 +75,18 @@
             gap: 8px 16px; margin-top: 12px; }
   .quote-grid dt { color: #888; font-size: .82rem; }
   .quote-grid dd { margin: 0; font-weight: 600; }
+  .tech-card { border: 1px solid rgba(128,128,128,.4); border-radius: 12px;
+            padding: 14px 16px; max-width: 720px; margin-top: 14px; }
+  .tech-title { font-size: 1.05rem; font-weight: 700; margin-bottom: 2px; }
+  .tech-meta { color: #888; font-size: .85rem; margin-bottom: 8px; }
+  #tech-chart { width: 100%; height: 320px; display: block; }
+  .tech-legend { font-size: .8rem; color: #888; margin: 4px 0 10px; }
+  .tech-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 10px; }
+  .tech-item { border: 1px solid rgba(128,128,128,.3); border-radius: 10px; padding: 10px 12px; }
+  .tech-item h4 { margin: 0 0 4px; font-size: .95rem; }
+  .tech-item .vals { font-weight: 600; margin-bottom: 4px; }
+  .tech-item p { margin: 0; font-size: .9rem; line-height: 1.5; }
   .notes { color: #888; font-size: .85rem; margin-top: 16px; }
   .error { color: #d32f2f; font-weight: 600; }
   [hidden] { display: none !important; }
@@ -127,8 +139,9 @@
   </div>
   <div class="summary" id="lookup-summary">輸入中文名稱或任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。</div>
   <div id="lookup-result"></div>
+  <div id="lookup-technical"></div>
   <div class="notes">
-    <p>資料來源：證交所 MIS 即時行情（免金鑰）；證交所抓不到時自動改用 Yahoo Finance 備援並標示來源，備援沒有最新一筆張數、總量口徑略有差異。</p>
+    <p>資料來源：證交所 MIS 即時行情（免金鑰）；證交所抓不到時自動改用 Yahoo Finance 備援並標示來源，備援沒有最新一筆張數、總量口徑略有差異。技術分析用證交所／櫃買官方歷史日資料，抓不到時用 Yahoo 日K 備援並標示。</p>
     <p>最新一筆 300 張以上會高亮標「大單」；13:30 收盤集合競價是集合撮合量，不是單筆大單。非盤中顯示最後資料。本頁僅供資訊參考，非投資建議。</p>
   </div>
 </section>
@@ -361,6 +374,112 @@ async function loadLookup(code) {
     });
   }
 }
+/* 完整技術分析：近60日K線 + 均線/布林/OBV/RSI/KD/MACD/支撐壓力 */
+let techData = null;
+function drawTechChart() {
+  const canvas = document.getElementById("tech-chart");
+  if (!canvas || !techData || !techData.candles.length) return;
+  const candles = techData.candles;
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (!W || !H) return;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  const padL = 6, padR = 52, padT = 8;
+  const priceH = H * 0.72, volTop = priceH + 14, volH = H - volTop - 18;
+  const plotW = W - padL - padR;
+  let hi = -Infinity, lo = Infinity, vmax = 0;
+  for (const c of candles) {
+    hi = Math.max(hi, c.high ?? c.close, c.bollUpper ?? -Infinity);
+    lo = Math.min(lo, c.low ?? c.close, c.bollLower ?? Infinity);
+    vmax = Math.max(vmax, c.volumeLots || 0);
+  }
+  const span = (hi - lo) || 1; hi += span * 0.05; lo -= span * 0.05;
+  const x = (i) => padL + (i + 0.5) * (plotW / candles.length);
+  const y = (p) => padT + (hi - p) / (hi - lo) * (priceH - padT);
+  const bw = Math.max(2, plotW / candles.length * 0.65);
+  const dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  ctx.font = "11px sans-serif"; ctx.fillStyle = dark ? "#aaa" : "#888";
+  ctx.strokeStyle = dark ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.1)";
+  for (let g = 0; g <= 4; g++) {
+    const p = lo + (hi - lo) * g / 4, yy = y(p);
+    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(padL + plotW, yy); ctx.stroke();
+    ctx.fillText(fmt(Math.round(p * 100) / 100), padL + plotW + 4, yy + 4);
+  }
+  const line = (key, color, dash) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.2;
+    ctx.setLineDash(dash || []); ctx.beginPath();
+    let started = false;
+    candles.forEach((c, i) => {
+      if (c[key] === null || c[key] === undefined) return;
+      if (!started) { ctx.moveTo(x(i), y(c[key])); started = true; }
+      else ctx.lineTo(x(i), y(c[key]));
+    });
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  line("bollUpper", "#9e9e9e", [4, 3]); line("bollLower", "#9e9e9e", [4, 3]);
+  candles.forEach((c, i) => {
+    const up = c.close >= (c.open ?? c.close);
+    const color = up ? "#d32f2f" : "#2e7d32"; // 台股紅漲綠跌
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x(i), y(c.high ?? c.close)); ctx.lineTo(x(i), y(c.low ?? c.close)); ctx.stroke();
+    const top = y(Math.max(c.open ?? c.close, c.close));
+    const bot = y(Math.min(c.open ?? c.close, c.close));
+    ctx.fillRect(x(i) - bw / 2, top, bw, Math.max(1, bot - top));
+    if (vmax > 0) {
+      const vh = (c.volumeLots || 0) / vmax * volH;
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(x(i) - bw / 2, volTop + volH - vh, bw, vh);
+      ctx.globalAlpha = 1;
+    }
+  });
+  line("ma5", "#f9a825"); line("ma10", "#1565c0"); line("ma20", "#6a1b9a"); line("ma60", "#00838f");
+  ctx.fillStyle = dark ? "#aaa" : "#888";
+  ctx.fillText(candles[0].date.slice(5), padL, H - 4);
+  const lastDate = candles[candles.length - 1].date.slice(5);
+  ctx.fillText(lastDate, padL + plotW - ctx.measureText(lastDate).width, H - 4);
+}
+async function loadTechnical(code) {
+  const box = document.getElementById("lookup-technical");
+  box.innerHTML = `<div class="tech-card"><div class="tech-title">技術分析</div><div class="tech-meta">載入近 60 日日K與指標中…</div></div>`;
+  try {
+    const r = await fetch("/api/technical?code=" + encodeURIComponent(code));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+    if (lookupCode !== code) return; // 已切換到別檔
+    techData = d;
+    const ind = d.indicators;
+    const item = (title, vals, text) =>
+      `<div class="tech-item"><h4>${title}</h4><div class="vals">${vals}</div><p>${esc(text)}</p></div>`;
+    preserveScroll(() => {
+      box.innerHTML = `<div class="tech-card">
+        <div class="tech-title">技術分析（近 60 日日K）</div>
+        <div class="tech-meta">資料日期 ${esc(d.asOf)}｜${esc(d.statusLabel)}｜來源：${esc(d.sourceLabel)}｜計算用 ${d.tradingDays} 個交易日</div>
+        <canvas id="tech-chart"></canvas>
+        <div class="tech-legend">紅漲綠跌｜黃 MA5、藍 MA10、紫 MA20（月線）、青 MA60（季線）、灰虛線布林上下軌｜下半部為成交量（張）</div>
+        <div class="tech-grid">
+          ${item("均線與多空排列", `MA5 ${fmt(ind.ma.ma5)}｜MA10 ${fmt(ind.ma.ma10)}｜MA20 ${fmt(ind.ma.ma20)}｜MA60 ${fmt(ind.ma.ma60)}`, ind.ma.text)}
+          ${item("布林通道（20日）", `上軌 ${fmt(ind.bollinger.upper)}｜中軌 ${fmt(ind.bollinger.mid)}｜下軌 ${fmt(ind.bollinger.lower)}｜%B ${ind.bollinger.pctB === null ? "—" : ind.bollinger.pctB}`, ind.bollinger.text)}
+          ${item("OBV 量能", `OBV ${fmt(ind.obv.value)} 張`, ind.obv.text)}
+          ${item("RSI(14)", `${fmt(ind.rsi.value)}`, ind.rsi.text)}
+          ${item("KD(9,3,3)", `K ${fmt(ind.kd.k)}｜D ${fmt(ind.kd.d)}`, ind.kd.text)}
+          ${item("MACD(12,26,9)", `DIF ${fmt(ind.macd.dif)}｜DEA ${fmt(ind.macd.dea)}｜柱 ${fmt(ind.macd.hist)}`, ind.macd.text)}
+          ${item("支撐／壓力", `20日 ${fmt(ind.supportResistance.d20.support)}／${fmt(ind.supportResistance.d20.resistance)}｜60日 ${fmt(ind.supportResistance.d60.support)}／${fmt(ind.supportResistance.d60.resistance)}`, ind.supportResistance.text)}
+        </div>
+        <div class="tech-meta" style="margin-top:10px">${esc(d.disclaimer)}</div>
+      </div>`;
+    });
+    drawTechChart();
+  } catch (e) {
+    if (lookupCode !== code) return;
+    preserveScroll(() => {
+      box.innerHTML = `<div class="tech-card"><div class="tech-title">技術分析</div><p class="error">載入失敗：${esc(e.message)}</p></div>`;
+    });
+  }
+}
+window.addEventListener("resize", () => { if (techData) drawTechChart(); });
+
 /* 中文名稱索引（stocks.json，官方免金鑰開放資料產生） */
 let stockIndex = null;
 let stockIndexPromise = null;
@@ -428,6 +547,7 @@ function startLookup(code, label) {
     document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
   });
   loadLookup(code);
+  loadTechnical(code);
 }
 function selectSuggestion(code, name) {
   const y = window.scrollY;
@@ -493,6 +613,8 @@ lookupClear.addEventListener("click", () => {
     lookupCode = "";
     hideSuggestions();
     document.getElementById("lookup-result").innerHTML = "";
+    document.getElementById("lookup-technical").innerHTML = "";
+    techData = null;
     document.getElementById("lookup-summary").textContent =
       "輸入中文名稱或任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。";
   });
