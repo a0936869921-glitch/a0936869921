@@ -2,30 +2,49 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1420">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CK誌台股天書">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="/api/icon?size=180">
 <title>CK誌台股天書</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
   body { font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
-         margin: 0; padding: 16px; line-height: 1.5; }
+         margin: 0; line-height: 1.5; font-size: 16px;
+         padding: calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
+                  calc(24px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+         -webkit-tap-highlight-color: transparent; }
+  button { touch-action: manipulation; }
+  button:active { filter: brightness(.92); }
   h1 { font-size: 1.3rem; margin: 0 0 4px; }
   .meta { color: #888; font-size: .9rem; margin-bottom: 12px; }
   .summary { font-weight: 600; margin-bottom: 12px; }
-  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .tabs button { font: inherit; padding: 8px 14px; border-radius: 999px;
+  .tabs { display: flex; flex-wrap: nowrap; gap: 8px; margin-bottom: 12px;
+          position: sticky; top: env(safe-area-inset-top); z-index: 40;
+          overflow-x: auto; -webkit-overflow-scrolling: touch;
+          scrollbar-width: none; padding: 8px 2px; background: Canvas; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { font: inherit; font-size: 16px; min-height: 44px; flex: 0 0 auto;
+                 padding: 9px 16px; border-radius: 999px;
                  border: 1px solid rgba(128,128,128,.5); background: transparent;
                  color: inherit; cursor: pointer; }
   .tabs button.active { background: #e65100; border-color: #e65100; color: #fff; font-weight: 700; }
-  .search { width: 100%; max-width: 420px; font: inherit; font-size: 16px; padding: 9px 12px;
+  .search { width: 100%; max-width: 420px; font: inherit; font-size: 16px; min-height: 48px; padding: 10px 12px;
             border-radius: 8px; border: 1px solid rgba(128,128,128,.5);
             background: transparent; color: inherit; margin-bottom: 12px; }
-  .wrap { overflow-x: auto; }
+  .wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
   table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .95rem; }
   th, td { padding: 8px 10px; border-bottom: 1px solid rgba(128,128,128,.3);
            text-align: right; white-space: nowrap; }
   th:first-child, td:first-child { text-align: left; }
-  th { position: sticky; top: 0; background: Canvas; }
+  th { position: sticky; top: calc(env(safe-area-inset-top) + 60px); background: Canvas; z-index: 5; }
   tr.large { background: rgba(255, 180, 0, .25); font-weight: 700; }
   tr.touch { background: rgba(255, 180, 0, .25); font-weight: 700; }
   tr.clickable { cursor: pointer; }
@@ -39,14 +58,14 @@
   .lookup-form { display: flex; gap: 8px; }
   .lookup-input-wrap { flex: 1; min-width: 0; position: relative; display: flex; }
   .lookup-form input { flex: 1; min-width: 0; font: inherit; font-size: 16px;
-            padding: 9px 40px 9px 12px; border-radius: 8px;
+            padding: 10px 52px 10px 12px; min-height: 48px; border-radius: 8px;
             border: 1px solid rgba(128,128,128,.5);
             background: transparent; color: inherit; }
-  .lookup-form > button { font: inherit; font-size: 16px; padding: 9px 18px; border-radius: 8px;
+  .lookup-form > button { font: inherit; font-size: 16px; min-height: 48px; padding: 10px 18px; border-radius: 8px;
             border: 1px solid #e65100; background: #e65100; color: #fff;
             font-weight: 700; cursor: pointer; flex-shrink: 0; }
   #lookup-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
-            width: 32px; height: 32px; border: none; border-radius: 50%;
+            width: 44px; height: 44px; border: none; border-radius: 50%;
             background: transparent; color: #888; font-size: 20px; line-height: 1;
             cursor: pointer; padding: 0; }
   #lookup-suggestions { position: absolute; top: calc(100% + 6px); left: 0; right: 0;
@@ -79,11 +98,11 @@
   .quote-grid dt { color: #888; font-size: .82rem; }
   .quote-grid dd { margin: 0; font-weight: 600; }
   /* 個股資訊（深色版面，仿券商 app 資訊頁樣式，不含商標/下單） */
-  #lookup-result { scroll-margin-top: 12px; }
+  #lookup-result { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }
   .stock-info { background: #0d1420; color: #e8edf5; border-radius: 14px;
             padding: 14px 14px 10px; max-width: 720px; }
   .si-top { display: flex; align-items: flex-start; gap: 10px; }
-  .si-back { font: inherit; font-size: 15px; padding: 6px 12px; border-radius: 999px;
+  .si-back { font: inherit; font-size: 15px; min-height: 44px; padding: 8px 14px; border-radius: 999px;
             border: 1px solid rgba(255,255,255,.35); background: transparent;
             color: #e8edf5; cursor: pointer; flex-shrink: 0; }
   .si-back:active { background: rgba(255,255,255,.15); }
@@ -106,16 +125,16 @@
   .si-values b { color: #9fb0c3; font-weight: 600; margin-right: 6px; }
   .si-values .v5 { color: #ffd54f; } .si-values .v20 { color: #ba68c8; }
   .si-values .v60 { color: #4dd0e1; } .si-values .vb { color: #b0bec5; }
-  #tech-chart { width: 100%; height: 500px; display: block; }
+  #tech-chart { width: 100%; height: clamp(380px, 62vh, 500px); display: block; }
   .si-legend { font-size: .8rem; color: #9fb0c3; margin: 2px 0 6px; line-height: 1.6; }
   @media (max-width: 480px) {
     .si-price { font-size: 2.2rem; }
     .si-name { font-size: 1.4rem; }
-    #tech-chart { height: 460px; }
+    #tech-chart { height: clamp(360px, 58vh, 460px); }
     .si-table { grid-template-columns: repeat(4, 1fr); }
     .si-cell dd { font-size: .98rem; }
   }
-  #lookup-technical { scroll-margin-top: 12px; }
+  #lookup-technical { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }
   .tech-card { border: 1px solid rgba(128,128,128,.4); border-radius: 12px;
             padding: 14px 16px; max-width: 720px; margin-top: 14px; }
   .tech-title { font-size: 1.05rem; font-weight: 700; margin-bottom: 2px; }
@@ -127,8 +146,10 @@
   .tech-item h4 { margin: 0 0 4px; font-size: .95rem; }
   .tech-item .vals { font-weight: 600; margin-bottom: 4px; }
   .tech-item p { margin: 0; font-size: .9rem; line-height: 1.5; }
-  .list-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-  .list-filters button { font: inherit; font-size: 16px; padding: 7px 16px; border-radius: 999px;
+  .list-filters { display: flex; flex-wrap: nowrap; gap: 8px; margin-bottom: 10px;
+                  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .list-filters::-webkit-scrollbar { display: none; }
+  .list-filters button { font: inherit; font-size: 16px; min-height: 44px; flex: 0 0 auto; padding: 9px 16px; border-radius: 999px;
             border: 1px solid rgba(128,128,128,.5); background: transparent; color: inherit; cursor: pointer; }
   .list-filters button.active { background: #e65100; border-color: #e65100; color: #fff; font-weight: 700; }
   #stock-list { list-style: none; margin: 0; padding: 0; max-width: 560px;
@@ -144,12 +165,57 @@
   #stock-list-more { padding: 14px; text-align: center; color: #888; max-width: 560px; }
   .notes { color: #888; font-size: .85rem; margin-top: 16px; }
   .error { color: #d32f2f; font-weight: 600; }
+  .install-hint { display: flex; gap: 10px; align-items: center; max-width: 720px;
+            border: 1px solid rgba(230,81,0,.55); border-radius: 12px;
+            padding: 8px 8px 8px 14px; margin-bottom: 12px; font-size: .95rem; }
+  .install-hint button { font: inherit; min-width: 44px; min-height: 44px; border: none;
+            background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
+  .loading-pulse { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+  .alert-banner { border: 2px solid #e65100; background: rgba(255,180,0,.28);
+            border-radius: 14px; padding: 14px 16px; margin-bottom: 12px;
+            max-width: 720px; font-size: 1.05rem; font-weight: 700; }
+  .alert-banner button { font: inherit; min-height: 44px; padding: 8px 16px; margin-top: 8px;
+            border-radius: 999px; border: 1px solid #e65100; background: #e65100;
+            color: #fff; font-weight: 700; cursor: pointer; }
+  .alert-form { display: grid; gap: 10px; max-width: 560px; margin-bottom: 14px; }
+  .alert-form label { font-weight: 700; }
+  .alert-form input, .alert-form select { font: inherit; font-size: 16px; width: 100%;
+            min-height: 48px; padding: 10px 12px; border-radius: 8px;
+            border: 1px solid rgba(128,128,128,.5); background: transparent; color: inherit; }
+  .alert-form .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .alert-add, .alert-perm { font: inherit; font-size: 16px; min-height: 48px; padding: 10px 18px;
+            border-radius: 10px; border: 1px solid #e65100; background: #e65100;
+            color: #fff; font-weight: 700; cursor: pointer; }
+  .alert-perm { background: transparent; color: inherit; border-color: rgba(128,128,128,.6); }
+  #alert-list { list-style: none; margin: 0; padding: 0; max-width: 640px; display: grid; gap: 10px; }
+  #alert-list li { border: 1px solid rgba(128,128,128,.4); border-radius: 12px; padding: 12px 14px; }
+  #alert-list .a-title { font-weight: 800; font-size: 1.05rem; }
+  #alert-list .a-meta { color: #888; font-size: .9rem; margin: 2px 0 8px; }
+  #alert-list .a-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  #alert-list button { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 999px;
+            border: 1px solid rgba(128,128,128,.6); background: transparent; color: inherit; cursor: pointer; }
+  .check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; }
+  .check-row input { width: 24px; height: 24px; }
+  @media (max-width: 480px) {
+    h1 { font-size: 1.35rem; }
+    .summary { font-size: 1.02rem; }
+    table { min-width: 560px; font-size: .95rem; }
+    th, td { padding: 10px 8px; }
+    .alert-form .row { grid-template-columns: 1fr; }
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <h1>CK誌台股天書</h1>
 <div class="meta">台股大單監控（單筆 300 張以上）｜監控 55 檔權值／ETF／上櫃熱門股，每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
+
+<div class="install-hint" id="install-hint" hidden>
+  <span>想像 app 一樣打開？在 Safari 點「分享」→「加入主畫面」，之後從主畫面圖示打開就是全螢幕。</span>
+  <button type="button" id="install-hint-close" aria-label="關閉提示">&times;</button>
+</div>
+<div class="alert-banner" id="alert-banner" hidden></div>
 
 <nav class="tabs" id="tabs">
   <button type="button" data-tab="large" class="active">大單監控</button>
@@ -158,6 +224,7 @@
   <button type="button" data-tab="upper">布林上緣（28）</button>
   <button type="button" data-tab="list">個股列表</button>
   <button type="button" data-tab="lookup">個股查詢</button>
+  <button type="button" data-tab="alerts">提醒</button>
 </nav>
 <input class="search" id="search" type="search" placeholder="搜尋代號或名稱（例：2330、台積電）"
        autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" hidden>
@@ -215,6 +282,42 @@
   <div id="stock-list-more"></div>
   <div class="notes">
     <p>不用打字：上下滑動瀏覽全部上市／上櫃／ETF，點任一檔就直接顯示報價與技術分析。</p>
+  </div>
+</section>
+
+<section id="panel-alerts" hidden>
+  <div class="summary">自選提醒：盤中 app 開著時，每 30 秒檢查一次，觸發會跳出醒目提醒。</div>
+  <form class="alert-form" id="alert-form">
+    <div>
+      <label for="alert-stock">股票（中文名稱或代號）</label>
+      <input id="alert-stock" type="text" autocomplete="off" autocapitalize="off" autocorrect="off"
+             spellcheck="false" placeholder="例：台積電 或 2330" list="alert-stock-options">
+      <datalist id="alert-stock-options"></datalist>
+    </div>
+    <div class="row">
+      <div>
+        <label for="alert-type">條件</label>
+        <select id="alert-type">
+          <option value="price_above">價格漲到（≥）</option>
+          <option value="price_below">價格跌到（≤）</option>
+          <option value="pct_above">漲幅達（≥ %）</option>
+          <option value="pct_below">跌幅達（≤ -%）</option>
+        </select>
+      </div>
+      <div>
+        <label for="alert-value">目標值</label>
+        <input id="alert-value" type="number" inputmode="decimal" step="any" min="0" placeholder="例：2100 或 5">
+      </div>
+    </div>
+    <label class="check-row"><input type="checkbox" id="alert-vibrate" checked> 觸發時震動提醒（手機支援時）</label>
+    <button type="submit" class="alert-add">新增提醒</button>
+    <button type="button" class="alert-perm" id="alert-perm">允許瀏覽器通知</button>
+    <div id="alert-msg" role="status"></div>
+  </form>
+  <ul id="alert-list"></ul>
+  <div class="notes">
+    <p>限制說明：提醒存在這支手機的瀏覽器裡，app 開著（盤中）才會每 30 秒檢查；網頁關閉時無法推播。iPhone 網頁推播需要加入主畫面並有推播伺服器，本功能不做假推播。</p>
+    <p>盤中大單／量能爆增的即時通知，維持由小豬排程在聊天室通知，不受這裡影響。</p>
   </div>
 </section>
 
@@ -800,13 +903,16 @@ function activateTab(tab, focusLookup) {
   const isLarge = tab === "large";
   const isLookup = tab === "lookup";
   const isList = tab === "list";
+  const isAlerts = tab === "alerts";
   document.getElementById("panel-large").hidden = !isLarge;
   document.getElementById("panel-lookup").hidden = !isLookup;
   document.getElementById("panel-list").hidden = !isList;
-  document.getElementById("panel-indicators").hidden = isLarge || isLookup || isList;
-  document.getElementById("search").hidden = isLarge || isLookup || isList;
+  document.getElementById("panel-alerts").hidden = !isAlerts;
+  document.getElementById("panel-indicators").hidden = isLarge || isLookup || isList || isAlerts;
+  document.getElementById("search").hidden = isLarge || isLookup || isList || isAlerts;
+  if (isAlerts) initAlertsTab();
   if (isList) initStockList();
-  if (!isLarge && !isLookup && !isList) renderIndicators();
+  if (!isLarge && !isLookup && !isList && !isAlerts) renderIndicators();
   if (isLookup) {
     loadStockIndex().catch(() => {});
     if (focusLookup) {
@@ -924,6 +1030,162 @@ searchInput.addEventListener("input", () => {
   if (!searchComposing) renderIndicators(false);
 });
 searchInput.addEventListener("focus", () => cursorToEnd(searchInput));
+
+/* 加入主畫面提示（iPhone Safari、非全螢幕、未關閉過才顯示） */
+(function initInstallHint() {
+  const hint = document.getElementById("install-hint");
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const standalone = window.navigator.standalone === true ||
+    window.matchMedia("(display-mode: standalone)").matches;
+  let dismissed = false;
+  try { dismissed = localStorage.getItem("ck-install-hint-dismissed") === "1"; } catch (e) {}
+  if (isIOS && !standalone && !dismissed) hint.hidden = false;
+  document.getElementById("install-hint-close").addEventListener("click", () => {
+    hint.hidden = true;
+    try { localStorage.setItem("ck-install-hint-dismissed", "1"); } catch (e) {}
+  });
+})();
+
+/* 自選提醒：存 localStorage，app 開著時每 30 秒檢查，觸發標記避免重複洗版 */
+const ALERT_KEY = "ck-stock-alerts-v1";
+let stockAlerts = [];
+try { stockAlerts = JSON.parse(localStorage.getItem(ALERT_KEY) || "[]"); } catch (e) { stockAlerts = []; }
+if (!Array.isArray(stockAlerts)) stockAlerts = [];
+function saveAlerts() {
+  try { localStorage.setItem(ALERT_KEY, JSON.stringify(stockAlerts)); } catch (e) {}
+}
+function alertTypeLabel(t) {
+  return { price_above: "價格漲到", price_below: "價格跌到",
+           pct_above: "漲幅達", pct_below: "跌幅達" }[t] || t;
+}
+function evaluateAlert(alert, quote) {
+  if (!alert || !quote) return false;
+  const price = Number(quote.price), pct = Number(quote.changePct), v = Number(alert.value);
+  if (!isFinite(v)) return false;
+  if (alert.type === "price_above") return isFinite(price) && price >= v;
+  if (alert.type === "price_below") return isFinite(price) && price <= v;
+  if (alert.type === "pct_above") return isFinite(pct) && pct >= v;
+  if (alert.type === "pct_below") return isFinite(pct) && pct <= -Math.abs(v);
+  return false;
+}
+function renderAlerts() {
+  const ul = document.getElementById("alert-list");
+  if (!stockAlerts.length) {
+    ul.innerHTML = '<li><div class="a-title">還沒有提醒</div><div class="a-meta">在上面新增第一個自選提醒。</div></li>';
+    return;
+  }
+  ul.innerHTML = stockAlerts.map((a) => {
+    const unit = a.type.startsWith("pct") ? "%" : " 元";
+    const status = a.triggeredAt
+      ? `已觸發（${new Date(a.triggeredAt).toLocaleString("zh-TW", { hour12: false })}）`
+      : a.enabled ? "監控中（app 開著時每 30 秒檢查）" : "已停用";
+    return `<li>
+      <div class="a-title">${esc(a.code)} ${esc(a.name || "")}</div>
+      <div class="a-meta">${esc(alertTypeLabel(a.type))} ${esc(a.value)}${unit}｜${esc(status)}</div>
+      <div class="a-actions">
+        <button type="button" data-alert-toggle="${esc(a.id)}">${a.enabled ? "停用" : "啟用"}</button>
+        ${a.triggeredAt ? `<button type="button" data-alert-reset="${esc(a.id)}">重新監控</button>` : ""}
+        <button type="button" data-alert-del="${esc(a.id)}">刪除</button>
+      </div></li>`;
+  }).join("");
+}
+async function initAlertsTab() {
+  renderAlerts();
+  try {
+    await loadStockIndex();
+    const dl = document.getElementById("alert-stock-options");
+    if (stockIndex && !dl.children.length) {
+      dl.innerHTML = stockIndex.map((st) =>
+        `<option value="${esc(st.code)} ${esc(st.name)}"></option>`).join("");
+    }
+  } catch (e) { /* 索引失敗仍可打代號 */ }
+  updatePermButton();
+}
+function updatePermButton() {
+  const btn = document.getElementById("alert-perm");
+  if (!("Notification" in window)) { btn.textContent = "此瀏覽器不支援通知（提醒卡仍會顯示）"; btn.disabled = true; return; }
+  btn.textContent = Notification.permission === "granted" ? "瀏覽器通知已允許 ✓"
+    : Notification.permission === "denied" ? "瀏覽器通知已被拒絕（提醒卡仍會顯示）"
+    : "允許瀏覽器通知";
+}
+document.getElementById("alert-perm").addEventListener("click", async () => {
+  if ("Notification" in window && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch (e) {}
+  }
+  updatePermButton();
+});
+document.getElementById("alert-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("alert-msg");
+  const raw = document.getElementById("alert-stock").value.trim();
+  const type = document.getElementById("alert-type").value;
+  const value = Number(document.getElementById("alert-value").value);
+  const vibrate = document.getElementById("alert-vibrate").checked;
+  if (!raw || !isFinite(value) || value <= 0) {
+    msg.innerHTML = '<span class="error">請填股票和大於 0 的目標值。</span>'; return;
+  }
+  if (stockAlerts.length >= 20) {
+    msg.innerHTML = '<span class="error">最多 20 個提醒，請先刪除不需要的。</span>'; return;
+  }
+  try { await loadStockIndex(); } catch (err) {}
+  let code = "", name = "";
+  const codeMatch = raw.toUpperCase().match(/[0-9]{4,6}[A-Z]?/);
+  if (stockIndex) {
+    const hit = stockIndex.find((st) => raw === `${st.code} ${st.name}` || st.name === raw ||
+      (codeMatch && st.code === codeMatch[0]));
+    if (hit) { code = hit.code; name = hit.name; }
+  }
+  if (!code && codeMatch) code = codeMatch[0];
+  if (!code) { msg.innerHTML = '<span class="error">找不到這檔股票，請打中文名稱或代號。</span>'; return; }
+  stockAlerts.push({ id: String(Date.now()) + Math.random().toString(36).slice(2, 7),
+    code, name, type, value, vibrate, enabled: true, triggeredAt: null });
+  saveAlerts(); renderAlerts();
+  msg.textContent = `已新增：${code} ${name}，${alertTypeLabel(type)} ${value}${type.startsWith("pct") ? "%" : " 元"} 時提醒。`;
+  checkAlerts();
+});
+document.getElementById("alert-list").addEventListener("click", (e) => {
+  const del = e.target.closest("button[data-alert-del]");
+  const tog = e.target.closest("button[data-alert-toggle]");
+  const rst = e.target.closest("button[data-alert-reset]");
+  if (del) stockAlerts = stockAlerts.filter((a) => a.id !== del.dataset.alertDel);
+  if (tog) stockAlerts.forEach((a) => { if (a.id === tog.dataset.alertToggle) a.enabled = !a.enabled; });
+  if (rst) stockAlerts.forEach((a) => { if (a.id === rst.dataset.alertReset) { a.triggeredAt = null; a.enabled = true; } });
+  if (del || tog || rst) { saveAlerts(); renderAlerts(); }
+});
+let alertChecking = false;
+async function checkAlerts() {
+  if (alertChecking) return;
+  const active = stockAlerts.filter((a) => a.enabled && !a.triggeredAt);
+  if (!active.length) return;
+  alertChecking = true;
+  try {
+    for (const a of active) {
+      try {
+        const r = await fetch(`/api/lookup?code=${encodeURIComponent(a.code)}`);
+        if (!r.ok) continue;
+        const q = await r.json();
+        if (!evaluateAlert(a, q)) continue;
+        a.triggeredAt = Date.now();
+        if (!a.name && q.name) a.name = q.name;
+        saveAlerts(); renderAlerts();
+        const unit = a.type.startsWith("pct") ? "%" : " 元";
+        const text = `🔔 ${a.code} ${a.name || q.name || ""} ${alertTypeLabel(a.type)} ${a.value}${unit} 了！目前價格 ${q.price}，漲跌幅 ${q.changePct}%（${q.date || ""} ${q.time || ""}）`;
+        const banner = document.getElementById("alert-banner");
+        banner.innerHTML = `${esc(text)}<br><button type="button" id="alert-banner-close">知道了</button>`;
+        banner.hidden = false;
+        banner.scrollIntoView({ behavior: "smooth", block: "start" });
+        document.getElementById("alert-banner-close").addEventListener("click", () => { banner.hidden = true; });
+        if (a.vibrate && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        if ("Notification" in window && Notification.permission === "granted") {
+          try { new Notification("CK誌台股天書提醒", { body: text }); } catch (err) {}
+        }
+      } catch (err) { /* 單檔失敗下次再查 */ }
+    }
+  } finally { alertChecking = false; }
+}
+checkAlerts();
+setInterval(checkAlerts, 30000);
+
 </script>
 </body>
 </html>
