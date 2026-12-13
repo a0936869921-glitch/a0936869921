@@ -60,6 +60,10 @@
   #lookup-summary { min-height: 1.5em; }
   #lookup-result { min-height: 240px; }
   #lookup-suggestions button:active { background: rgba(230,81,0,.15); }
+  #lookup-suggestions li { content-visibility: auto; contain-intrinsic-size: auto 44px; }
+  #lookup-suggestions .s-count { position: sticky; top: -4px; z-index: 1;
+            padding: 6px 10px; font-size: .85rem; color: #888;
+            background: Canvas; border-bottom: 1px solid rgba(128,128,128,.3); }
   #lookup-suggestions .s-code { font-weight: 700; min-width: 64px; }
   #lookup-suggestions .s-market { margin-left: auto; color: #888; font-size: .85rem; }
   .quote-card { border: 1px solid rgba(128,128,128,.4); border-radius: 12px;
@@ -387,7 +391,8 @@ function findSuggestions(raw) {
     if (score >= 0) scored.push({ st, score });
   }
   scored.sort((a, b) => a.score - b.score || a.st.code.localeCompare(b.st.code));
-  return scored.slice(0, 20).map((x) => x.st);
+  /* 顯示全部符合結果，不設筆數上限，清單內滑動選擇 */
+  return scored.map((x) => x.st);
 }
 const lookupInput = document.getElementById("lookup-code");
 const lookupClear = document.getElementById("lookup-clear");
@@ -403,10 +408,13 @@ function renderSuggestions() {
   if (lookupComposing) return;
   const list = findSuggestions(lookupInput.value);
   if (!list.length) { hideSuggestions(); return; }
-  lookupSuggestions.innerHTML = list.map((st) =>
+  lookupSuggestions.innerHTML =
+    `<li class="s-count">共 ${list.length} 筆（全部顯示，可上下滑動）</li>` +
+    list.map((st) =>
     `<li><button type="button" data-code="${esc(st.code)}" data-name="${esc(st.name)}">` +
     `<span class="s-code">${esc(st.code)}</span><span>${esc(st.name)}</span>` +
     `<span class="s-market">${marketName(st.market)}</span></button></li>`).join("");
+  lookupSuggestions.scrollTop = 0;
   lookupSuggestions.hidden = false;
 }
 function refreshLookupInputUI() {
@@ -462,11 +470,16 @@ lookupInput.addEventListener("compositionend", () => {
   lookupComposing = false;
   refreshLookupInputUI();
 });
+let lookupRenderTimer = null;
 lookupInput.addEventListener("input", () => {
   lookupClear.hidden = !lookupInput.value;
   if (lookupComposing) return;
-  if (!stockIndex) loadStockIndex().then(refreshLookupInputUI).catch(() => {});
-  else renderSuggestions();
+  /* 防抖：全部結果可能數百筆，避免每個按鍵都重繪造成卡頓 */
+  clearTimeout(lookupRenderTimer);
+  lookupRenderTimer = setTimeout(() => {
+    if (!stockIndex) loadStockIndex().then(refreshLookupInputUI).catch(() => {});
+    else renderSuggestions();
+  }, 80);
 });
 lookupInput.addEventListener("focus", () => {
   cursorToEnd(lookupInput);
