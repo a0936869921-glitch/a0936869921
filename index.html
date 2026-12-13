@@ -28,6 +28,9 @@
   th { position: sticky; top: 0; background: Canvas; }
   tr.large { background: rgba(255, 180, 0, .25); font-weight: 700; }
   tr.touch { background: rgba(255, 180, 0, .25); font-weight: 700; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:active { background: rgba(230, 81, 0, .18); }
+  tr.clickable td:first-child { text-decoration: underline dotted rgba(230,81,0,.7); text-underline-offset: 3px; }
   .up { color: #d32f2f; } .down { color: #2e7d32; }
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
@@ -75,6 +78,7 @@
             gap: 8px 16px; margin-top: 12px; }
   .quote-grid dt { color: #888; font-size: .82rem; }
   .quote-grid dd { margin: 0; font-weight: 600; }
+  #lookup-technical { scroll-margin-top: 12px; }
   .tech-card { border: 1px solid rgba(128,128,128,.4); border-radius: 12px;
             padding: 14px 16px; max-width: 720px; margin-top: 14px; }
   .tech-title { font-size: 1.05rem; font-weight: 700; margin-bottom: 2px; }
@@ -87,6 +91,21 @@
   .tech-item h4 { margin: 0 0 4px; font-size: .95rem; }
   .tech-item .vals { font-weight: 600; margin-bottom: 4px; }
   .tech-item p { margin: 0; font-size: .9rem; line-height: 1.5; }
+  .list-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .list-filters button { font: inherit; font-size: 16px; padding: 7px 16px; border-radius: 999px;
+            border: 1px solid rgba(128,128,128,.5); background: transparent; color: inherit; cursor: pointer; }
+  .list-filters button.active { background: #e65100; border-color: #e65100; color: #fff; font-weight: 700; }
+  #stock-list { list-style: none; margin: 0; padding: 0; max-width: 560px;
+            border: 1px solid rgba(128,128,128,.35); border-radius: 12px; overflow: hidden; }
+  #stock-list li { content-visibility: auto; contain-intrinsic-size: auto 52px; }
+  #stock-list button { display: flex; width: 100%; min-height: 52px; gap: 12px; align-items: center;
+            font: inherit; font-size: 16px; text-align: left; padding: 10px 14px;
+            border: none; border-bottom: 1px solid rgba(128,128,128,.25);
+            background: transparent; color: inherit; cursor: pointer; touch-action: pan-y; }
+  #stock-list button:active { background: rgba(230,81,0,.18); }
+  #stock-list .s-code { font-weight: 700; min-width: 72px; }
+  #stock-list .s-market { margin-left: auto; color: #888; font-size: .85rem; }
+  #stock-list-more { padding: 14px; text-align: center; color: #888; max-width: 560px; }
   .notes { color: #888; font-size: .85rem; margin-top: 16px; }
   .error { color: #d32f2f; font-weight: 600; }
   [hidden] { display: none !important; }
@@ -101,6 +120,7 @@
   <button type="button" data-tab="obv">OBV 上升（122）</button>
   <button type="button" data-tab="lower">布林下緣（76）</button>
   <button type="button" data-tab="upper">布林上緣（28）</button>
+  <button type="button" data-tab="list">個股列表</button>
   <button type="button" data-tab="lookup">個股查詢</button>
 </nav>
 <input class="search" id="search" type="search" placeholder="搜尋代號或名稱（例：2330、台積電）"
@@ -118,6 +138,7 @@
   </table>
   </div>
   <div class="notes">
+    <p>點任一檔股票，直接跳到個股查詢並顯示技術分析。</p>
     <p>限制說明：這是「最新一筆」取樣監控，兩次更新之間的大單可能漏掉，不等於完整逐筆。</p>
     <p>13:30 收盤集合競價的成交量是集合撮合量，不是單筆大單，已排除不列入。</p>
     <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
@@ -143,6 +164,21 @@
   <div class="notes">
     <p>資料來源：證交所 MIS 即時行情（免金鑰）；證交所抓不到時自動改用 Yahoo Finance 備援並標示來源，備援沒有最新一筆張數、總量口徑略有差異。技術分析用證交所／櫃買官方歷史日資料，抓不到時用 Yahoo 日K 備援並標示。</p>
     <p>最新一筆 300 張以上會高亮標「大單」；13:30 收盤集合競價是集合撮合量，不是單筆大單。非盤中顯示最後資料。本頁僅供資訊參考，非投資建議。</p>
+  </div>
+</section>
+
+<section id="panel-list" hidden>
+  <div class="summary" id="list-summary">載入個股列表中…</div>
+  <div class="list-filters" id="list-filters">
+    <button type="button" data-filter="all" class="active">全部</button>
+    <button type="button" data-filter="TWSE">上市</button>
+    <button type="button" data-filter="TPEx">上櫃</button>
+    <button type="button" data-filter="ETF">ETF</button>
+  </div>
+  <ul id="stock-list"></ul>
+  <div id="stock-list-more"></div>
+  <div class="notes">
+    <p>不用打字：上下滑動瀏覽全部上市／上櫃／ETF，點任一檔就直接顯示報價與技術分析。</p>
   </div>
 </section>
 
@@ -175,7 +211,7 @@ async function load() {
     document.getElementById("rows").innerHTML = data.quotes.map((q) => {
       const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
       const sign = q.change > 0 ? "+" : "";
-      return `<tr class="${q.isLarge ? "large" : ""}">
+      return `<tr class="clickable${q.isLarge ? " large" : ""}" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">
         <td>${esc(q.code)} ${esc(q.name)}${q.isLarge ? '<span class="badge">大單</span>' : ""}</td>
         <td>${esc(q.time || "—")}</td>
         <td>${fmt(q.price)}</td>
@@ -309,10 +345,11 @@ async function renderIndicators(forceLive) {
     document.getElementById("ind-head").innerHTML =
       "<tr>" + view.head.map((h) => `<th>${h}</th>`).join("") + "</tr>";
     document.getElementById("ind-rows").innerHTML = rows.length
-      ? rows.map((r) => `<tr class="${view.rowClass ? view.rowClass(r) : ""}">${view.row(r)}</tr>`).join("")
+      ? rows.map((r) => `<tr class="clickable ${view.rowClass ? view.rowClass(r) : ""}" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析">${view.row(r)}</tr>`).join("")
       : `<tr><td colspan="${view.head.length}">沒有符合搜尋的股票。</td></tr>`;
     const d = data.definitions || {};
     document.getElementById("ind-notes").innerHTML =
+      `<p>點任一檔股票，直接跳到個股查詢並顯示技術分析。</p>` +
       `<p>篩選範圍：${esc(d.scope || "")}</p>` +
       `<p>${esc(d.obv_uptrend || "")}</p>` +
       `<p>${esc(d.bollinger || "")}</p>` +
@@ -327,8 +364,19 @@ async function renderIndicators(forceLive) {
 
 /* 個股查詢 */
 let lookupCode = "";
+/* 使用者主動點選/查詢時，定位到技術分析區一次；30 秒自動更新不捲動 */
+let pendingTechScroll = false;
+function scrollToTechnical() {
+  const el = document.getElementById("lookup-technical");
+  if (!el) return;
+  requestAnimationFrame(() => {
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
 /* 更新查詢區 DOM 時保留捲動位置，避免頁面跳動（選取、30 秒自動更新都適用） */
 function preserveScroll(update) {
+  /* 正在定位技術分析時不要還原舊捲動位置，否則會打斷平滑捲動 */
+  if (pendingTechScroll) { update(); return; }
   const y = window.scrollY;
   update();
   if (window.scrollY !== y) window.scrollTo(0, y);
@@ -442,7 +490,7 @@ function drawTechChart() {
 }
 async function loadTechnical(code) {
   const box = document.getElementById("lookup-technical");
-  box.innerHTML = `<div class="tech-card"><div class="tech-title">技術分析</div><div class="tech-meta">載入近 60 日日K與指標中…</div></div>`;
+  box.innerHTML = `<div class="tech-card" style="min-height:360px"><div class="tech-title">技術分析</div><div class="tech-meta">載入近 60 日日K與指標中…</div></div>`;
   try {
     const r = await fetch("/api/technical?code=" + encodeURIComponent(code));
     const d = await r.json().catch(() => ({}));
@@ -471,11 +519,13 @@ async function loadTechnical(code) {
       </div>`;
     });
     drawTechChart();
+    if (pendingTechScroll) { pendingTechScroll = false; scrollToTechnical(); }
   } catch (e) {
     if (lookupCode !== code) return;
     preserveScroll(() => {
       box.innerHTML = `<div class="tech-card"><div class="tech-title">技術分析</div><p class="error">載入失敗：${esc(e.message)}</p></div>`;
     });
+    if (pendingTechScroll) { pendingTechScroll = false; scrollToTechnical(); }
   }
 }
 window.addEventListener("resize", () => { if (techData) drawTechChart(); });
@@ -540,25 +590,22 @@ function refreshLookupInputUI() {
   lookupClear.hidden = !lookupInput.value;
   renderSuggestions();
 }
-function startLookup(code, label) {
+function startLookup(code, label, scrollToTech) {
   lookupCode = code;
-  preserveScroll(() => {
-    hideSuggestions();
-    document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
-  });
+  pendingTechScroll = !!scrollToTech;
+  hideSuggestions();
+  document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
   loadLookup(code);
-  loadTechnical(code);
+  loadTechnical(code); /* 同步先顯示技術分析載入狀態 */
+  /* 點下去就平滑定位到技術分析區，不用自己往下滑找 */
+  if (scrollToTech) scrollToTechnical();
 }
 function selectSuggestion(code, name) {
-  const y = window.scrollY;
   lookupInput.value = `${code} ${name}`;
   lookupClear.hidden = false;
   /* 選取後收鍵盤、不再 refocus，避免 iOS 把頁面捲回輸入框/跳到最上面 */
   lookupInput.blur();
-  startLookup(code, `${code} ${name}`);
-  requestAnimationFrame(() => {
-    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
-  });
+  startLookup(code, `${code} ${name}`, true);
 }
 async function submitLookup() {
   if (lookupComposing) return;
@@ -570,14 +617,14 @@ async function submitLookup() {
     return;
   }
   const leading = raw.match(/^([0-9A-Za-z]{4,6})(\s|$)/);
-  if (leading) { lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw); return; }
+  if (leading) { lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw, true); return; }
   try { await loadStockIndex(); } catch (e) { /* 索引載入失敗時仍嘗試代號查詢 */ }
   const q = raw.replace(/\s+/g, "");
   const exact = (stockIndex || []).find((st) => st.name.replace(/\s+/g, "") === q);
   if (exact) { selectSuggestion(exact.code, exact.name); return; }
   const first = findSuggestions(raw)[0];
   if (first) { selectSuggestion(first.code, first.name); return; }
-  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { lookupInput.blur(); startLookup(raw.toUpperCase(), raw); return; }
+  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { lookupInput.blur(); startLookup(raw.toUpperCase(), raw, true); return; }
   summary.innerHTML = `<span class="error">找不到「${esc(raw)}」，請確認名稱或改輸入代號。</span>`;
   hideSuggestions();
 }
@@ -607,6 +654,7 @@ lookupInput.addEventListener("focus", () => {
   else if (lookupInput.value) renderSuggestions();
 });
 lookupClear.addEventListener("click", () => {
+  pendingTechScroll = false;
   preserveScroll(() => {
     lookupInput.value = "";
     lookupClear.hidden = true;
@@ -630,24 +678,116 @@ lookupSuggestions.addEventListener("click", (e) => {
   selectSuggestion(btn.dataset.code, btn.dataset.name);
 });
 
+function activateTab(tab, focusLookup) {
+  currentTab = tab;
+  document.querySelectorAll("#tabs button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.tab === tab));
+  const isLarge = tab === "large";
+  const isLookup = tab === "lookup";
+  const isList = tab === "list";
+  document.getElementById("panel-large").hidden = !isLarge;
+  document.getElementById("panel-lookup").hidden = !isLookup;
+  document.getElementById("panel-list").hidden = !isList;
+  document.getElementById("panel-indicators").hidden = isLarge || isLookup || isList;
+  document.getElementById("search").hidden = isLarge || isLookup || isList;
+  if (isList) initStockList();
+  if (!isLarge && !isLookup && !isList) renderIndicators();
+  if (isLookup) {
+    loadStockIndex().catch(() => {});
+    if (focusLookup) {
+      lookupInput.focus({ preventScroll: true });
+      cursorToEnd(lookupInput);
+    }
+  }
+}
 document.getElementById("tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-tab]");
   if (!btn) return;
-  currentTab = btn.dataset.tab;
-  document.querySelectorAll("#tabs button").forEach((b) =>
-    b.classList.toggle("active", b === btn));
-  const isLarge = currentTab === "large";
-  const isLookup = currentTab === "lookup";
-  document.getElementById("panel-large").hidden = !isLarge;
-  document.getElementById("panel-lookup").hidden = !isLookup;
-  document.getElementById("panel-indicators").hidden = isLarge || isLookup;
-  document.getElementById("search").hidden = isLarge || isLookup;
-  if (!isLarge && !isLookup) renderIndicators();
-  if (isLookup) {
-    loadStockIndex().catch(() => {});
-    lookupInput.focus({ preventScroll: true });
-    cursorToEnd(lookupInput);
+  activateTab(btn.dataset.tab, true);
+});
+/* 其他分頁點任一檔：直接切到個股查詢並定位技術分析。用 click，滑動清單不誤觸 */
+function openStockTechnical(code, name) {
+  activateTab("lookup", false);
+  lookupInput.value = name ? `${code} ${name}` : code;
+  lookupClear.hidden = false;
+  startLookup(code, lookupInput.value, true);
+}
+for (const tbodyId of ["rows", "ind-rows"]) {
+  document.getElementById(tbodyId).addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-code]");
+    if (!tr) return;
+    openStockTechnical(tr.dataset.code, tr.dataset.name);
+  });
+}
+
+/* 個股列表：全部 2,389 檔直接點選，不用打字。分批渲染（每批 100 筆，
+   IntersectionObserver 滑到接近底部自動載入下一批），滑動流暢不卡 */
+const LIST_BATCH = 100;
+let listFilter = "all";
+let listFiltered = [];
+let listRendered = 0;
+let listObserver = null;
+function isEtf(st) { return /^00/.test(st.code); }
+function applyListFilter() {
+  if (!stockIndex) return;
+  listFiltered = stockIndex.filter((st) =>
+    listFilter === "all" ? true :
+    listFilter === "ETF" ? isEtf(st) :
+    st.market === listFilter && !isEtf(st));
+  listRendered = 0;
+  document.getElementById("stock-list").innerHTML = "";
+  const label = { all: "全部", TWSE: "上市", TPEx: "上櫃", ETF: "ETF" }[listFilter];
+  document.getElementById("list-summary").textContent =
+    `個股列表（${label}）共 ${listFiltered.length.toLocaleString("zh-TW")} 檔｜點任一檔直接看報價與技術分析`;
+  renderListBatch();
+}
+function renderListBatch() {
+  const ul = document.getElementById("stock-list");
+  const more = document.getElementById("stock-list-more");
+  const batch = listFiltered.slice(listRendered, listRendered + LIST_BATCH);
+  if (batch.length) {
+    ul.insertAdjacentHTML("beforeend", batch.map((st) =>
+      `<li><button type="button" data-code="${esc(st.code)}" data-name="${esc(st.name)}">` +
+      `<span class="s-code">${esc(st.code)}</span><span>${esc(st.name)}</span>` +
+      `<span class="s-market">${isEtf(st) ? "ETF" : marketName(st.market)}</span></button></li>`).join(""));
+    listRendered += batch.length;
   }
+  more.textContent = listRendered < listFiltered.length
+    ? `已顯示 ${listRendered.toLocaleString("zh-TW")}／${listFiltered.length.toLocaleString("zh-TW")} 檔，繼續往下滑載入更多…`
+    : listFiltered.length ? `已顯示全部 ${listFiltered.length.toLocaleString("zh-TW")} 檔` : "沒有符合的股票。";
+  if (listObserver) {
+    listObserver.disconnect();
+    if (listRendered < listFiltered.length) listObserver.observe(more);
+  }
+}
+async function initStockList() {
+  if (stockIndex) { if (!listFiltered.length) applyListFilter(); return; }
+  try {
+    await loadStockIndex();
+    applyListFilter();
+  } catch (e) {
+    document.getElementById("list-summary").innerHTML =
+      `<span class="error">個股列表載入失敗：${esc(e.message)}</span>`;
+  }
+}
+if ("IntersectionObserver" in window) {
+  listObserver = new IntersectionObserver((entries) => {
+    if (entries.some((en) => en.isIntersecting) && currentTab === "list") renderListBatch();
+  }, { rootMargin: "600px" });
+}
+document.getElementById("list-filters").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-filter]");
+  if (!btn) return;
+  listFilter = btn.dataset.filter;
+  document.querySelectorAll("#list-filters button").forEach((b) =>
+    b.classList.toggle("active", b === btn));
+  applyListFilter();
+});
+/* click 選取：滑動瀏覽時不會誤觸，輕點才跳技術分析 */
+document.getElementById("stock-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-code]");
+  if (!btn) return;
+  openStockTechnical(btn.dataset.code, btn.dataset.name);
 });
 let searchComposing = false;
 const searchInput = document.getElementById("search");
