@@ -78,12 +78,48 @@
             gap: 8px 16px; margin-top: 12px; }
   .quote-grid dt { color: #888; font-size: .82rem; }
   .quote-grid dd { margin: 0; font-weight: 600; }
+  /* 個股資訊（深色版面，仿券商 app 資訊頁樣式，不含商標/下單） */
+  #lookup-result { scroll-margin-top: 12px; }
+  .stock-info { background: #0d1420; color: #e8edf5; border-radius: 14px;
+            padding: 14px 14px 10px; max-width: 720px; }
+  .si-top { display: flex; align-items: flex-start; gap: 10px; }
+  .si-back { font: inherit; font-size: 15px; padding: 6px 12px; border-radius: 999px;
+            border: 1px solid rgba(255,255,255,.35); background: transparent;
+            color: #e8edf5; cursor: pointer; flex-shrink: 0; }
+  .si-back:active { background: rgba(255,255,255,.15); }
+  .si-name { font-size: 1.55rem; font-weight: 800; line-height: 1.15; }
+  .si-code { color: #9fb0c3; font-size: 1rem; font-weight: 600; margin-left: 6px; }
+  .si-market { display: inline-block; vertical-align: middle; margin-left: 6px;
+            padding: 1px 7px; border-radius: 4px; background: #1f6feb;
+            color: #fff; font-size: .8rem; font-weight: 700; }
+  .si-price-row { display: flex; align-items: baseline; gap: 14px; margin: 4px 0 8px; flex-wrap: wrap; }
+  .si-price { font-size: 2.5rem; font-weight: 800; line-height: 1.05; }
+  .si-change { font-size: 1.25rem; font-weight: 700; }
+  .si-up { color: #ff5252; } .si-down { color: #2ee66b; } .si-flat { color: #e8edf5; }
+  .si-meta { color: #9fb0c3; font-size: .82rem; margin-bottom: 8px; }
+  .si-table { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
+            background: rgba(255,255,255,.14); border-radius: 8px; overflow: hidden; }
+  .si-cell { background: #141e2e; padding: 7px 10px; }
+  .si-cell dt { color: #9fb0c3; font-size: .8rem; }
+  .si-cell dd { margin: 0; font-size: 1.05rem; font-weight: 700; }
+  .si-values { margin: 10px 0 2px; font-size: .95rem; line-height: 1.65; }
+  .si-values b { color: #9fb0c3; font-weight: 600; margin-right: 6px; }
+  .si-values .v5 { color: #ffd54f; } .si-values .v20 { color: #ba68c8; }
+  .si-values .v60 { color: #4dd0e1; } .si-values .vb { color: #b0bec5; }
+  #tech-chart { width: 100%; height: 500px; display: block; }
+  .si-legend { font-size: .8rem; color: #9fb0c3; margin: 2px 0 6px; line-height: 1.6; }
+  @media (max-width: 480px) {
+    .si-price { font-size: 2.2rem; }
+    .si-name { font-size: 1.4rem; }
+    #tech-chart { height: 460px; }
+    .si-table { grid-template-columns: repeat(4, 1fr); }
+    .si-cell dd { font-size: .98rem; }
+  }
   #lookup-technical { scroll-margin-top: 12px; }
   .tech-card { border: 1px solid rgba(128,128,128,.4); border-radius: 12px;
             padding: 14px 16px; max-width: 720px; margin-top: 14px; }
   .tech-title { font-size: 1.05rem; font-weight: 700; margin-bottom: 2px; }
   .tech-meta { color: #888; font-size: .85rem; margin-bottom: 8px; }
-  #tech-chart { width: 100%; height: 320px; display: block; }
   .tech-legend { font-size: .8rem; color: #888; margin: 4px 0 10px; }
   .tech-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
             gap: 10px; }
@@ -366,8 +402,11 @@ async function renderIndicators(forceLive) {
 let lookupCode = "";
 /* 使用者主動點選/查詢時，定位到技術分析區一次；30 秒自動更新不捲動 */
 let pendingTechScroll = false;
+let quoteData = null;
+let returnTab = "list";
+let returnScrollY = 0;
 function scrollToTechnical() {
-  const el = document.getElementById("lookup-technical");
+  const el = document.getElementById("lookup-result");
   if (!el) return;
   requestAnimationFrame(() => {
     el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -384,41 +423,76 @@ function preserveScroll(update) {
     if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
   });
 }
+function volMa(candles, n) {
+  const w = candles.slice(-n).map((c) => c.volumeLots).filter((v) => v !== null && v !== undefined);
+  return w.length ? Math.round(w.reduce((a, b) => a + b, 0) / w.length) : null;
+}
+function renderStockInfo() {
+  const result = document.getElementById("lookup-result");
+  const q = quoteData ? quoteData.quote : null;
+  const d = techData;
+  if (!q && !d) return;
+  const code = (q && q.code) || d.code;
+  const name = (q && q.name) || d.name || "";
+  const market = (q && q.market) || d.market;
+  const last = d && d.candles.length ? d.candles[d.candles.length - 1] : null;
+  const price = q ? q.price : last.close;
+  const change = q ? q.change : null;
+  const changePct = q ? q.changePct : null;
+  const cls = change > 0 ? "si-up" : change < 0 ? "si-down" : "si-flat";
+  const sign = change > 0 ? "+" : "";
+  const ind = d ? d.indicators : null;
+  const cell = (label, val) => `<div class="si-cell"><dt>${label}</dt><dd>${val}</dd></div>`;
+  preserveScroll(() => {
+    result.innerHTML = `<div class="stock-info">
+      <div class="si-top">
+        <button type="button" class="si-back" id="si-back">‹ 返回列表</button>
+        <div><span class="si-name">${esc(name)}</span><span class="si-code">${esc(code)}</span><span class="si-market">${marketName(market)}</span>${q && q.isLarge ? '<span class="badge">大單</span>' : ""}</div>
+      </div>
+      <div class="si-price-row">
+        <span class="si-price ${cls}">${fmt(price)}</span>
+        <span class="si-change ${cls}">${change === null ? "—" : sign + change}　${changePct === null ? "—" : sign + changePct + "%"}</span>
+      </div>
+      <div class="si-meta">${q ? `${esc(quoteData.marketStatus)}｜${esc(q.date || "")} ${esc(q.time || "")}｜來源：${esc(q.sourceLabel)}` : "報價載入中…"}${d ? `｜技術分析資料日期 ${esc(d.asOf)}（${esc(d.statusLabel)}）` : "｜技術分析載入中…"}</div>
+      <dl class="si-table">
+        ${cell("開盤", fmt(q ? q.open : last.open))}
+        ${cell("最高", fmt(q ? q.high : last.high))}
+        ${cell("最低", fmt(q ? q.low : last.low))}
+        ${cell("昨收", fmt(q ? q.prevClose : null))}
+        ${cell("成交量（張）", fmt(q ? q.totalLots : last.volumeLots))}
+        ${cell("最新一筆（張）", q ? (q.lastLots === null ? "—" : fmt(q.lastLots) + (q.isCloseAuction ? "（收盤集合）" : "")) : "—")}
+        ${cell("漲跌", change === null ? "—" : sign + change)}
+        ${cell("漲跌幅", changePct === null ? "—" : sign + changePct + "%")}
+      </dl>
+      <div class="si-values">
+        <div><b>均價</b><span class="v5">5 ${ind ? fmt(ind.ma.ma5) : "…"}</span>　<span class="v20">20 ${ind ? fmt(ind.ma.ma20) : "…"}</span>　<span class="v60">60 ${ind ? fmt(ind.ma.ma60) : "…"}</span></div>
+        <div><b>布林20</b><span class="vb">上 ${ind ? fmt(ind.bollinger.upper) : "…"}　中 ${ind ? fmt(ind.bollinger.mid) : "…"}　下 ${ind ? fmt(ind.bollinger.lower) : "…"}</span></div>
+        <div><b>均量（張）</b><span class="v5">5 ${d ? fmt(volMa(d.candles, 5)) : "…"}</span>　<span class="v20">20 ${d ? fmt(volMa(d.candles, 20)) : "…"}</span>　<span class="v60">60 ${d ? fmt(volMa(d.candles, 60)) : "…"}</span></div>
+      </div>
+      ${d ? `<canvas id="tech-chart"></canvas>
+      <div class="si-legend">日K（紅漲綠跌）＋布林通道帶＋均線5/20/60｜中：成交量＋均量5/20/60｜下：均線乖離率%（5/20/60）</div>`
+        : `<div class="si-meta" style="min-height:300px;padding-top:16px">載入近 60 日日K與技術分析中…</div>`}
+    </div>`;
+  });
+  if (d) drawTechChart();
+}
 async function loadLookup(code) {
   const summary = document.getElementById("lookup-summary");
-  const result = document.getElementById("lookup-result");
   try {
     const r = await fetch("/api/lookup?code=" + encodeURIComponent(code));
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || "HTTP " + r.status);
-    const q = data.quote;
-    const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
-    const sign = q.change > 0 ? "+" : "";
+    if (lookupCode !== code) return;
+    quoteData = data;
     const when = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
-    preserveScroll(() => {
     summary.textContent =
-      `${data.marketStatus}｜更新時間 ${when}｜資料來源：${q.sourceLabel}｜每 30 秒自動更新`;
-    result.innerHTML = `<div class="quote-card${q.isLarge ? " large" : ""}">
-      <div class="quote-title">${esc(q.code)} ${esc(q.name)}（${marketName(q.market)}）${q.isLarge ? '<span class="badge">大單</span>' : ""}</div>
-      <div class="quote-price ${cls}">${fmt(q.price)}</div>
-      <div class="${cls}">${q.change === null ? "—" : sign + q.change}（${q.changePct === null ? "—" : sign + q.changePct + "%"}）</div>
-      <dl class="quote-grid">
-        <div><dt>開盤</dt><dd>${fmt(q.open)}</dd></div>
-        <div><dt>最高</dt><dd>${fmt(q.high)}</dd></div>
-        <div><dt>最低</dt><dd>${fmt(q.low)}</dd></div>
-        <div><dt>昨收</dt><dd>${fmt(q.prevClose)}</dd></div>
-        <div><dt>累積成交量（張）</dt><dd>${fmt(q.totalLots)}</dd></div>
-        <div><dt>最新一筆（張）</dt><dd>${q.lastLots === null ? "—（備援無此資料）" : fmt(q.lastLots) + (q.isCloseAuction ? "（收盤集合）" : "")}</dd></div>
-        <div><dt>資料日期</dt><dd>${esc(q.date || "—")}</dd></div>
-        <div><dt>資料時間</dt><dd>${esc(q.time || "—")}</dd></div>
-        <div><dt>資料來源</dt><dd>${esc(q.sourceLabel)}</dd></div>
-      </dl>
-    </div>`;
-    });
+      `${data.marketStatus}｜更新時間 ${when}｜資料來源：${data.quote.sourceLabel}｜每 30 秒自動更新`;
+    renderStockInfo();
   } catch (e) {
+    if (lookupCode !== code) return;
     preserveScroll(() => {
       summary.innerHTML = `<span class="error">查詢失敗：${esc(e.message)}</span>`;
-      result.innerHTML = "";
+      if (!techData) document.getElementById("lookup-result").innerHTML = "";
     });
   }
 }
@@ -434,63 +508,104 @@ function drawTechChart() {
   canvas.width = W * dpr; canvas.height = H * dpr;
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
-  const padL = 6, padR = 52, padT = 8;
-  const priceH = H * 0.72, volTop = priceH + 14, volH = H - volTop - 18;
+  const padL = 6, padR = 54, padT = 6;
+  const priceH = H * 0.52, volTop = priceH + 16, volH = H * 0.20;
+  const biasTop = volTop + volH + 16, biasH = H - biasTop - 20;
   const plotW = W - padL - padR;
-  let hi = -Infinity, lo = Infinity, vmax = 0;
-  for (const c of candles) {
-    hi = Math.max(hi, c.high ?? c.close, c.bollUpper ?? -Infinity);
-    lo = Math.min(lo, c.low ?? c.close, c.bollLower ?? Infinity);
-    vmax = Math.max(vmax, c.volumeLots || 0);
-  }
-  const span = (hi - lo) || 1; hi += span * 0.05; lo -= span * 0.05;
   const x = (i) => padL + (i + 0.5) * (plotW / candles.length);
-  const y = (p) => padT + (hi - p) / (hi - lo) * (priceH - padT);
   const bw = Math.max(2, plotW / candles.length * 0.65);
-  const dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  ctx.font = "11px sans-serif"; ctx.fillStyle = dark ? "#aaa" : "#888";
-  ctx.strokeStyle = dark ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.1)";
-  for (let g = 0; g <= 4; g++) {
-    const p = lo + (hi - lo) * g / 4, yy = y(p);
-    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(padL + plotW, yy); ctx.stroke();
-    ctx.fillText(fmt(Math.round(p * 100) / 100), padL + plotW + 4, yy + 4);
-  }
-  const line = (key, color, dash) => {
-    ctx.strokeStyle = color; ctx.lineWidth = 1.2;
-    ctx.setLineDash(dash || []); ctx.beginPath();
-    let started = false;
-    candles.forEach((c, i) => {
-      if (c[key] === null || c[key] === undefined) return;
-      if (!started) { ctx.moveTo(x(i), y(c[key])); started = true; }
-      else ctx.lineTo(x(i), y(c[key]));
+  ctx.font = "11px sans-serif";
+  const label = (t, xx, yy) => { ctx.fillStyle = "#9fb0c3"; ctx.fillText(t, xx, yy); };
+  const line = (vals, yFn, color, dash) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.setLineDash(dash || []);
+    ctx.beginPath(); let started = false;
+    vals.forEach((v, i) => {
+      if (v === null || v === undefined || !isFinite(v)) return;
+      if (!started) { ctx.moveTo(x(i), yFn(v)); started = true; }
+      else ctx.lineTo(x(i), yFn(v));
     });
     ctx.stroke(); ctx.setLineDash([]);
   };
-  line("bollUpper", "#9e9e9e", [4, 3]); line("bollLower", "#9e9e9e", [4, 3]);
+  /* 價格區：布林帶 + K線 + 均線 */
+  let hi = -Infinity, lo = Infinity;
+  for (const c of candles) {
+    hi = Math.max(hi, c.high ?? c.close, c.bollUpper ?? -Infinity);
+    lo = Math.min(lo, c.low ?? c.close, c.bollLower ?? Infinity);
+  }
+  const span = (hi - lo) || 1; hi += span * 0.04; lo -= span * 0.04;
+  const yP = (p) => padT + (hi - p) / (hi - lo) * (priceH - padT);
+  ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const p = lo + (hi - lo) * g / 4, yy = yP(p);
+    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(padL + plotW, yy); ctx.stroke();
+    label(fmt(Math.round(p * 100) / 100), padL + plotW + 4, yy + 4);
+  }
+  ctx.beginPath();
+  let started = false;
+  candles.forEach((c, i) => {
+    if (c.bollUpper === null || c.bollUpper === undefined) return;
+    if (!started) { ctx.moveTo(x(i), yP(c.bollUpper)); started = true; }
+    else ctx.lineTo(x(i), yP(c.bollUpper));
+  });
+  for (let i = candles.length - 1; i >= 0; i--) {
+    const c = candles[i];
+    if (c.bollLower !== null && c.bollLower !== undefined) ctx.lineTo(x(i), yP(c.bollLower));
+  }
+  ctx.closePath(); ctx.fillStyle = "rgba(120,144,180,.16)"; ctx.fill();
+  line(candles.map((c) => c.bollUpper), yP, "#90a4ae", [4, 3]);
+  line(candles.map((c) => c.bollLower), yP, "#90a4ae", [4, 3]);
+  line(candles.map((c) => c.bollMid), yP, "rgba(176,190,197,.7)", [2, 3]);
   candles.forEach((c, i) => {
     const up = c.close >= (c.open ?? c.close);
-    const color = up ? "#d32f2f" : "#2e7d32"; // 台股紅漲綠跌
+    const color = up ? "#ff5252" : "#2ee66b";
     ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x(i), y(c.high ?? c.close)); ctx.lineTo(x(i), y(c.low ?? c.close)); ctx.stroke();
-    const top = y(Math.max(c.open ?? c.close, c.close));
-    const bot = y(Math.min(c.open ?? c.close, c.close));
+    ctx.beginPath(); ctx.moveTo(x(i), yP(c.high ?? c.close)); ctx.lineTo(x(i), yP(c.low ?? c.close)); ctx.stroke();
+    const top = yP(Math.max(c.open ?? c.close, c.close));
+    const bot = yP(Math.min(c.open ?? c.close, c.close));
     ctx.fillRect(x(i) - bw / 2, top, bw, Math.max(1, bot - top));
-    if (vmax > 0) {
-      const vh = (c.volumeLots || 0) / vmax * volH;
-      ctx.globalAlpha = 0.55;
-      ctx.fillRect(x(i) - bw / 2, volTop + volH - vh, bw, vh);
-      ctx.globalAlpha = 1;
-    }
   });
-  line("ma5", "#f9a825"); line("ma10", "#1565c0"); line("ma20", "#6a1b9a"); line("ma60", "#00838f");
-  ctx.fillStyle = dark ? "#aaa" : "#888";
-  ctx.fillText(candles[0].date.slice(5), padL, H - 4);
+  line(candles.map((c) => c.ma5), yP, "#ffd54f");
+  line(candles.map((c) => c.ma20), yP, "#ba68c8");
+  line(candles.map((c) => c.ma60), yP, "#4dd0e1");
+  /* 成交量區 + 均量5/20/60（以60日視窗內資料計算，量能均線為近似） */
+  const vols = candles.map((c) => c.volumeLots || 0);
+  const vmax = Math.max(...vols, 1);
+  const yV = (v) => volTop + volH - v / vmax * volH;
+  label("量 " + fmt(vmax), padL + plotW + 4, volTop + 10);
+  candles.forEach((c, i) => {
+    const up = c.close >= (c.open ?? c.close);
+    ctx.fillStyle = up ? "rgba(255,82,82,.75)" : "rgba(46,230,107,.75)";
+    const vh = Math.max(1, (c.volumeLots || 0) / vmax * volH);
+    ctx.fillRect(x(i) - bw / 2, volTop + volH - vh, bw, vh);
+  });
+  const volMaSeries = (n) => candles.map((c, i) => {
+    const w = vols.slice(Math.max(0, i - n + 1), i + 1);
+    return w.reduce((a, b) => a + b, 0) / w.length;
+  });
+  line(volMaSeries(5), yV, "#ffd54f");
+  line(volMaSeries(20), yV, "#ba68c8");
+  line(volMaSeries(60), yV, "#4dd0e1");
+  /* 乖離率副圖：(收盤-均線)/均線*100，5/20/60 */
+  const bias = (key) => candles.map((c) =>
+    c[key] ? (c.close - c[key]) / c[key] * 100 : null);
+  const b5 = bias("ma5"), b20 = bias("ma20"), b60 = bias("ma60");
+  let bMax = 1;
+  for (const arr of [b5, b20, b60]) for (const v of arr)
+    if (v !== null && isFinite(v)) bMax = Math.max(bMax, Math.abs(v));
+  const yB = (v) => biasTop + (bMax - v) / (2 * bMax) * biasH;
+  ctx.strokeStyle = "rgba(255,255,255,.25)";
+  ctx.beginPath(); ctx.moveTo(padL, yB(0)); ctx.lineTo(padL + plotW, yB(0)); ctx.stroke();
+  label("乖離%", padL + plotW + 4, biasTop + 10);
+  label("+" + bMax.toFixed(1), padL + plotW + 4, biasTop + 24);
+  label("-" + bMax.toFixed(1), padL + plotW + 4, biasTop + biasH);
+  line(b5, yB, "#ffd54f"); line(b20, yB, "#ba68c8"); line(b60, yB, "#4dd0e1");
+  label(candles[0].date.slice(5), padL, H - 4);
   const lastDate = candles[candles.length - 1].date.slice(5);
-  ctx.fillText(lastDate, padL + plotW - ctx.measureText(lastDate).width, H - 4);
+  label(lastDate, padL + plotW - ctx.measureText(lastDate).width, H - 4);
 }
 async function loadTechnical(code) {
   const box = document.getElementById("lookup-technical");
-  box.innerHTML = `<div class="tech-card" style="min-height:360px"><div class="tech-title">技術分析</div><div class="tech-meta">載入近 60 日日K與指標中…</div></div>`;
+  if (!quoteData) box.innerHTML = `<div class="tech-card" style="min-height:200px"><div class="tech-title">技術分析</div><div class="tech-meta">載入近 60 日日K與指標中…</div></div>`;
   try {
     const r = await fetch("/api/technical?code=" + encodeURIComponent(code));
     const d = await r.json().catch(() => ({}));
@@ -504,8 +619,6 @@ async function loadTechnical(code) {
       box.innerHTML = `<div class="tech-card">
         <div class="tech-title">技術分析（近 60 日日K）</div>
         <div class="tech-meta">資料日期 ${esc(d.asOf)}｜${esc(d.statusLabel)}｜來源：${esc(d.sourceLabel)}｜計算用 ${d.tradingDays} 個交易日</div>
-        <canvas id="tech-chart"></canvas>
-        <div class="tech-legend">紅漲綠跌｜黃 MA5、藍 MA10、紫 MA20（月線）、青 MA60（季線）、灰虛線布林上下軌｜下半部為成交量（張）</div>
         <div class="tech-grid">
           ${item("均線與多空排列", `MA5 ${fmt(ind.ma.ma5)}｜MA10 ${fmt(ind.ma.ma10)}｜MA20 ${fmt(ind.ma.ma20)}｜MA60 ${fmt(ind.ma.ma60)}`, ind.ma.text)}
           ${item("布林通道（20日）", `上軌 ${fmt(ind.bollinger.upper)}｜中軌 ${fmt(ind.bollinger.mid)}｜下軌 ${fmt(ind.bollinger.lower)}｜%B ${ind.bollinger.pctB === null ? "—" : ind.bollinger.pctB}`, ind.bollinger.text)}
@@ -518,7 +631,7 @@ async function loadTechnical(code) {
         <div class="tech-meta" style="margin-top:10px">${esc(d.disclaimer)}</div>
       </div>`;
     });
-    drawTechChart();
+    renderStockInfo();
     if (pendingTechScroll) { pendingTechScroll = false; scrollToTechnical(); }
   } catch (e) {
     if (lookupCode !== code) return;
@@ -591,6 +704,7 @@ function refreshLookupInputUI() {
   renderSuggestions();
 }
 function startLookup(code, label, scrollToTech) {
+  if (lookupCode !== code) { quoteData = null; techData = null; }
   lookupCode = code;
   pendingTechScroll = !!scrollToTech;
   hideSuggestions();
@@ -663,6 +777,7 @@ lookupClear.addEventListener("click", () => {
     document.getElementById("lookup-result").innerHTML = "";
     document.getElementById("lookup-technical").innerHTML = "";
     techData = null;
+    quoteData = null;
     document.getElementById("lookup-summary").textContent =
       "輸入中文名稱或任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。";
   });
@@ -707,6 +822,8 @@ document.getElementById("tabs").addEventListener("click", (e) => {
 });
 /* 其他分頁點任一檔：直接切到個股查詢並定位技術分析。用 click，滑動清單不誤觸 */
 function openStockTechnical(code, name) {
+  returnTab = currentTab;
+  returnScrollY = window.scrollY;
   activateTab("lookup", false);
   lookupInput.value = name ? `${code} ${name}` : code;
   lookupClear.hidden = false;
@@ -788,6 +905,13 @@ document.getElementById("stock-list").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-code]");
   if (!btn) return;
   openStockTechnical(btn.dataset.code, btn.dataset.name);
+});
+/* 返回列表：回到個股列表並還原離開時的捲動位置，不跳亂 */
+document.getElementById("lookup-result").addEventListener("click", (e) => {
+  if (!e.target.closest("#si-back")) return;
+  const y = returnTab === "list" ? returnScrollY : 0;
+  activateTab("list", false);
+  requestAnimationFrame(() => window.scrollTo(0, y));
 });
 let searchComposing = false;
 const searchInput = document.getElementById("search");
