@@ -2,8 +2,11 @@
 .env
 *.key
 
-# Runtime state/output from large_order_scan.py
+# Runtime state/output from monitor scripts
 large_order_state.json
 large_order_latest.json
+volume_surge_baseline.json
+volume_surge_state.json
+volume_surge_latest.json
 
 __pycache__/

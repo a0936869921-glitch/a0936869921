@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
 台股盤中大單監控 — 單筆 300 張以上
-- 資料來源：證交所 MIS 即時行情 (免金鑰) + Fugle 逐筆 (有金鑰時用來確認)
+- 資料來源：證交所 MIS 即時行情 (免金鑰) 為主；MIS 抓不到的股票用
+  Yahoo Finance 備援補價格與累積總量（yahoo_fallback.py，免金鑰）。
+  Yahoo 沒有最新一筆張數，備援只能用「5 分鐘總量增加」分支判斷，
+  命中標示 source=yahoo。Fugle 逐筆 (有金鑰時用來確認)。
 - 300 張 = 300,000 股。MIS 的 trade.v 單位是「張」，Fugle trades 的 volume 單位是「股」。
 - 注意：13:30 收盤集合競價的 trade.v 是集合撮合量，不是單筆，要排除。
 - 監控方式是取樣：每 5 分鐘抓一次當下最新一筆成交量 + 總量變化，會漏掉兩次取樣之間的大單。
@@ -13,6 +16,9 @@ import re
 import sys
 import urllib.request
 from datetime import datetime, timezone, timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from yahoo_fallback import fetch_yahoo_many
 
 STATE_PATH = os.path.join(os.path.dirname(__file__), "large_order_state.json")
 OUT_PATH = os.path.join(os.path.dirname(__file__), "large_order_latest.json")
@@ -58,12 +64,18 @@ def fetch_mis(items):
             print(f"MIS batch {i} error: {e}", file=sys.stderr)
     return out
 
-def load_state():
+def load_state(today_iso):
     try:
         with open(STATE_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
+            state = json.load(f)
     except Exception:
-        return {"prev_total_lots": {}, "seen": []}
+        state = {}
+    # 跨日重置 prev_total_lots：今日累積量不能跟前一交易日總量相減，
+    # 否則週一第一輪會把開盤累積量誤算成「5 分鐘總量暴增」。
+    # 當日第一輪只建立基準（delta=0），從第二輪起才比較 5 分鐘變化。
+    if state.get("date") != today_iso:
+        state = {"date": today_iso, "prev_total_lots": {}, "seen": state.get("seen", [])}
+    return state
 
 def save_state(state):
     with open(STATE_PATH, "w", encoding="utf-8") as f:
@@ -91,49 +103,89 @@ def fugle_confirm(api_key, symbol, min_shares=THRESHOLD_SHARES):
     except Exception as e:
         return [{"error": str(e)}]
 
-def main():
+def main(argv=None):
+    argv = argv if argv is not None else sys.argv[1:]
+    # 測試模式：跳過 MIS、強制走 Yahoo fallback，只印結果，
+    # 不寫 state/output，避免污染正式監控狀態。
+    force_yahoo_test = "--force-yahoo-test" in argv
+
     now = datetime.now(timezone(timedelta(hours=8)))
-    state = load_state()
+    state = load_state(now.strftime("%Y-%m-%d"))
     prev = state.get("prev_total_lots", {})
+    prev_source = state.get("prev_source", {})
     seen = set(state.get("seen", []))
 
-    msgs = fetch_mis(WATCHLIST)
+    msgs = [] if force_yahoo_test else fetch_mis(WATCHLIST)
+    by_code = {m.get("c", ""): m for m in msgs if m.get("c")}
+    missing = [(ex, code) for ex, code in WATCHLIST if code not in by_code]
+
+    # MIS 缺漏才啟動 Yahoo 備援（55 檔全補，上限 55 次請求）
+    fallback = {"used": False, "reason": None, "attempted": 0,
+                "succeeded": 0, "failed": 0, "skipped_over_cap": 0}
+    yahoo_quotes = {}
+    if missing:
+        fallback["used"] = True
+        fallback["reason"] = ("force_yahoo_test" if force_yahoo_test
+                              else f"mis_missing_{len(missing)}_of_{len(WATCHLIST)}")
+        yahoo_quotes, stats = fetch_yahoo_many(
+            [(code, ex) for ex, code in missing], max_requests=len(WATCHLIST))
+        fallback.update(stats)
+
     hits = []
     new_prev = dict(prev)
+    new_prev_source = dict(prev_source)
     api_key = os.environ.get("FUGLE_API_KEY", "").strip()
+    checked = 0
+    source_counts = {"mis": 0, "yahoo": 0}
 
-    for m in msgs:
-        code = m.get("c", "")
-        name = m.get("n", "")
-        last_time = m.get("t", "")
-        # 總量 v 單位是張，最新一筆 trade.v 單位也是張
-        try:
-            total_lots = int(float(m.get("v", "0") or 0))
-        except Exception:
-            total_lots = 0
-        try:
-            last_lots = int(float((m.get("trade") or {}).get("v", 0) or 0))
-        except Exception:
-            last_lots = 0
-        try:
+    for ex, code in WATCHLIST:
+        m = by_code.get(code)
+        yq = yahoo_quotes.get(code)
+        if m:
+            source = "mis"
+            name = m.get("n", "")
+            last_time = m.get("t", "")
+            try:
+                total_lots = int(float(m.get("v", "0") or 0))
+            except Exception:
+                total_lots = 0
+            try:
+                last_lots = int(float((m.get("trade") or {}).get("v", 0) or 0))
+            except Exception:
+                last_lots = 0
             last_price = m.get("z") or (m.get("trade") or {}).get("z")
-        except Exception:
-            last_price = None
+        elif yq:
+            source = "yahoo"
+            name = ""
+            last_time = yq["time"]
+            total_lots = yq["total_lots"]
+            last_lots = None  # Yahoo 沒有最新一筆張數
+            last_price = yq["price"]
+        else:
+            continue
+        checked += 1
+        source_counts[source] += 1
 
         # 13:30 是收盤集合競價，不算單筆
         is_close_auction = last_time in ("13:30:00", "13:30")
-        delta = total_lots - prev.get(code, total_lots) if code in prev else 0
+        # 總量口徑因來源而異：來源切換的那一輪不算 delta，避免假暴增，
+        # 只建立新基準，下一輪同來源才比較。
+        same_source = prev_source.get(code, "mis") == source
+        delta = (total_lots - prev.get(code, total_lots)
+                 if code in prev and same_source else 0)
         new_prev[code] = total_lots
+        new_prev_source[code] = source
 
-        # 判斷：當下最新一筆 >=300 張（且非收盤集合），或 5 分鐘內總量暴增 >=300 張
         reason = None
-        if not is_close_auction and last_lots >= THRESHOLD_LOTS:
+        if not is_close_auction and last_lots is not None and last_lots >= THRESHOLD_LOTS:
             reason = f"最新一筆 {last_lots} 張"
         elif not is_close_auction and delta >= THRESHOLD_LOTS:
             reason = f"5分鐘內總量增加 {delta} 張"
+            if source == "yahoo":
+                reason += "（Yahoo 備援，無最新一筆張數）"
 
         if reason:
-            key = f"{now.strftime('%Y%m%d')}-{code}-{last_time}-{last_lots}"
+            key = f"{now.strftime('%Y%m%d')}-{code}-{last_time}-{last_lots}-{round(delta)}-{source}"
             item = {
                 "date": now.strftime("%Y-%m-%d"),
                 "time": last_time,
@@ -144,32 +196,39 @@ def main():
                 "total_lots": total_lots,
                 "delta_lots_5m": delta,
                 "reason": reason,
+                "source": source,
                 "is_close_auction": is_close_auction,
                 "fugle_confirmed": None,
             }
-            # 有金鑰時再確認是否真為單筆
             if api_key:
-                conf = fugle_confirm(api_key, code)
-                item["fugle_confirmed"] = conf
-            # 同一檔同一時間不要重複報
+                item["fugle_confirmed"] = fugle_confirm(api_key, code)
             if key not in seen:
                 hits.append(item)
                 seen.add(key)
 
-    state["prev_total_lots"] = new_prev
-    # seen 只留最近 500 筆，避免無限長
-    state["seen"] = list(seen)[-500:]
-    save_state(state)
-
     result = {
         "checked_at": now.strftime("%Y-%m-%d %H:%M:%S"),
-        "checked_count": len(msgs),
+        "universe_count": len(WATCHLIST),
+        "checked_count": checked,
+        "missing_count": len(WATCHLIST) - checked,
+        "source_counts": source_counts,
+        "fallback": fallback,
         "hits": hits,
-        "note": "取樣監控：每 5 分鐘抓一次最新一筆，兩次取樣之間的大單可能漏掉。13:30 收盤集合競價已排除。",
+        "note": "取樣監控：每 5 分鐘抓一次最新一筆，兩次取樣之間的大單可能漏掉。13:30 收盤集合競價已排除。source=yahoo 為備援資料，無最新一筆張數，只能看總量變化。",
     }
+    if force_yahoo_test:
+        result["test_mode"] = "force_yahoo_dry_run_no_state_written"
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return result
+
+    state["prev_total_lots"] = new_prev
+    state["prev_source"] = new_prev_source
+    state["seen"] = list(seen)[-500:]
+    save_state(state)
     with open(OUT_PATH, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    return result
 
 if __name__ == "__main__":
     main()

@@ -148,3 +148,23 @@ RSI(14)、KD(9,3,3)、MACD(12,26,9)（含金叉死叉／超買超賣標示）、
   可刪除、啟用／停用，觸發後標記避免重複。網頁關閉時無法推播（iPhone 網頁推播需
   加入主畫面並有推播伺服器，本功能不做假推播）；盤中大單／量能爆增通知維持由
   小豬排程在聊天室通知。
+
+#### Yahoo 備援補齊與監控程式同步（2026-12-13）
+
+- `api/quotes.js`（55 檔大單）與 `api/live-indicators.js`（206 檔 OBV／布林即時）：
+  證交所 MIS 為主，MIS 缺漏或失敗時才用 Yahoo Finance chart API 備援補
+  價格／累積量／昨收（免註冊、免金鑰），正常時完全不打 Yahoo。
+  額度保護：伺服器端快取 25 秒（記憶體 + CDN `s-maxage=25`）、
+  每請求 Yahoo 上限（quotes 55 次、live-indicators 80 次）、4 路並行；
+  超過上限的計入 `fallback.skippedOverCap`。回應含每檔 `source`
+  （`twse`／`yahoo`／`missing`）、`sourceCounts` 與 `fallback` 統計，
+  頁面標示「備援」。
+- Yahoo 沒有最新一筆成交張數：備援列 `lastLots=null`，大單判斷降級
+  （不列大單），總量口徑與證交所略有差異，價格可能略延遲。
+- 本機監控程式同步進 repo：`large_order_scan.py`（含跨日基準修正與
+  Yahoo 備援）、`volume_surge_scan.py`（全市場量能爆增：今日量 > 昨日量
+  2 倍、昨日 >= 200 張且今日 >= 500 張、同檔一天一次）、
+  `yahoo_fallback.py`、`finmind_backup.py`（免 token 歷史日資料交叉驗證，
+  非關鍵路徑）、`DATA_SOURCES.md`（資料來源與額度說明）。
+  執行狀態／輸出 JSON（`*_state.json`、`*_latest.json`、
+  `volume_surge_baseline.json`）不進版控，見 `.gitignore`。無任何金鑰。

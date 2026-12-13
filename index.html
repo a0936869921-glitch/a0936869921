@@ -349,18 +349,21 @@ async function load() {
     const data = await r.json();
     const when = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
     summary.textContent =
-      `更新時間 ${when}｜共 ${data.count} 檔｜目前大單 ${data.largeCount} 檔`;
+      `更新時間 ${when}｜共 ${data.count} 檔｜目前大單 ${data.largeCount} 檔` +
+      (data.fallback && data.fallback.used
+        ? `｜Yahoo 備援 ${data.sourceCounts.yahoo} 檔（備援無最新一筆張數，該檔不判大單）`
+        : "");
     document.getElementById("rows").innerHTML = data.quotes.map((q) => {
       const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
       const sign = q.change > 0 ? "+" : "";
       return `<tr class="clickable${q.isLarge ? " large" : ""}" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">
-        <td>${esc(q.code)} ${esc(q.name)}${q.isLarge ? '<span class="badge">大單</span>' : ""}</td>
+        <td>${esc(q.code)} ${esc(q.name)}${q.isLarge ? '<span class="badge">大單</span>' : ""}${q.source === "yahoo" ? '<span class="badge obv">備援</span>' : ""}</td>
         <td>${esc(q.time || "—")}</td>
         <td>${fmt(q.price)}</td>
         <td class="${cls}">${q.change === null ? "—" : sign + q.change}</td>
         <td class="${cls}">${q.changePct === null ? "—" : sign + q.changePct + "%"}</td>
         <td>${fmt(q.totalLots)}</td>
-        <td>${fmt(q.lastLots)}${q.isCloseAuction ? "（收盤集合）" : ""}</td>
+        <td>${q.lastLots === null ? "—（備援）" : fmt(q.lastLots)}${q.isCloseAuction ? "（收盤集合）" : ""}</td>
       </tr>`;
     }).join("");
   } catch (e) {
@@ -391,6 +394,10 @@ setInterval(() => {
   if (currentTab === "lookup" && lookupCode) loadLookup(lookupCode);
 }, 30000);
 
+function sourceBadge(r) {
+  const q = liveByCode.get(r.code);
+  return q && q.source === "yahoo" ? '<span class="badge obv">備援</span>' : "";
+}
 function livePriceCell(r) {
   const q = liveByCode.get(r.code);
   if (!q || !q.available) return "<td>—</td><td>—</td>";
@@ -425,7 +432,7 @@ const VIEWS = {
     row: (r) => {
       const cls = r.price_pct_20d > 0 ? "up" : r.price_pct_20d < 0 ? "down" : "";
       const sign = r.price_pct_20d > 0 ? "+" : "";
-      return `<td>${esc(r.code)} ${esc(r.name)}</td><td>${marketName(r.market)}</td>
+      return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}</td><td>${marketName(r.market)}</td>
         <td>${fmt(r.close)}</td>${livePriceCell(r)}${obvLiveCells(r)}<td>${fmt(r.obv_strength)}</td>
         <td class="${cls}">${sign}${fmt(r.price_pct_20d)}%</td>
         <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`;
@@ -435,7 +442,7 @@ const VIEWS = {
     title: "布林下緣",
     key: "bollinger_lower",
     head: ["代號／名稱", "市場", "12/11 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "12/11 %B", "下軌", "上軌", "20 日均量（張）"],
-    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
+    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
       <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
       <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
       <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
@@ -446,7 +453,7 @@ const VIEWS = {
     title: "布林上緣",
     key: "bollinger_upper",
     head: ["代號／名稱", "市場", "12/11 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "12/11 %B", "下軌", "上軌", "20 日均量（張）"],
-    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
+    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
       <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
       <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
       <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
@@ -479,7 +486,8 @@ async function renderIndicators(forceLive) {
       ? `｜即時資料載入失敗：${liveError}`
       : liveData
         ? `｜即時版：${liveData.marketStatus}，更新 ${new Date(liveData.updatedAt).toLocaleString("zh-TW", { hour12: false })}，候選 ${liveData.count} 檔、取得 ${liveData.availableCount} 檔` +
-          (liveData.missingCount ? `、抓不到 ${liveData.missingCount} 檔` : "")
+          (liveData.missingCount ? `、抓不到 ${liveData.missingCount} 檔` : "") +
+          (liveData.fallback && liveData.fallback.used ? `、Yahoo 備援 ${liveData.sourceCounts.yahoo} 檔` : "")
         : "";
     summary.textContent =
       `${view.title}｜清單資料日期 ${data.as_of} 收盤（盤後篩選）｜共 ${all.length} 檔` +
@@ -497,6 +505,7 @@ async function renderIndicators(forceLive) {
       `<p>${esc(d.bollinger || "")}</p>` +
       `<p>清單是 ${esc(data.as_of)} 收盤後的盤後篩選結果；即時價、即時 %B 與今日量能方向為盤中即時版（每 30 秒更新），非交易時間顯示最後資料並標示「非盤中」。</p>` +
       `<p>布林上軌／下軌沿用 ${esc(data.as_of)} 收盤算好的固定軌道，即時 %B = (即時價 - 下軌) / (上軌 - 下軌)，即時價格觸及或突破軌道時該列會高亮。</p>` +
+      `<p>證交所 MIS 抓不到的股票會用 Yahoo Finance 備援補價格與累積量（標示「備援」）；Yahoo 沒有最新一筆張數，總量口徑與證交所略有差異。</p>` +
       `<p>今日量能方向是盤中 OBV 估算：sign(即時價 - 昨收) x 今日累積成交量；開盤初期量小、參考性低，正式 OBV 以收盤為準。</p>` +
       `<p>指標為落後指標，觸及布林下緣不代表買點、觸及上緣不代表賣點。非投資建議。</p>`;
   } catch (e) {

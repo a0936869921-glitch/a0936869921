@@ -1,9 +1,13 @@
 // 台股大單監控 — 證交所 MIS 即時報價代理（Vercel serverless function）
-// 資料來源：證交所 MIS（免金鑰）。本檔案不包含任何金鑰。
+// 資料來源：證交所 MIS 為主（免金鑰）；MIS 缺漏/失敗時才用 Yahoo Finance
+// 備援補價格/累積量/昨收（免註冊免金鑰）。Yahoo 沒有最新一筆張數，
+// 備援列 lastLots=null、大單判斷降級（不列大單）。本檔案不包含任何金鑰。
 // 注意：這是「最新一筆」取樣，兩次更新之間的大單可能漏掉；
 // 13:30 收盤集合競價的成交量是集合撮合量，不是單筆，不列為大單。
 
 const THRESHOLD_LOTS = 300;
+const stockIndex = require("../stocks.json");
+const NAME_BY_CODE = new Map((stockIndex.stocks || []).map(([code, name]) => [code, name]));
 
 // 與 large_order_scan.py 相同的 55 檔監控清單（tse=上市、otc=上櫃）
 const WATCHLIST = [
@@ -26,6 +30,61 @@ const WATCHLIST = [
   ["otc", "5274"], ["otc", "3081"], ["tse", "6805"], ["otc", "3491"],
 ];
 
+
+const CACHE_MS = 25000; // 伺服器端快取至少 25 秒，保護證交所/Yahoo 額度
+const YAHOO_MAX_REQUESTS = 55; // 每請求 Yahoo 上限
+const YAHOO_CONCURRENCY = 4;
+let cachedPayload = null;
+let cachedAt = 0;
+
+async function fetchYahoo(code, exchange) {
+  const suffix = exchange === "otc" ? "TWO" : "TW";
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}.${suffix}?interval=1m&range=1d`;
+  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+  if (!resp.ok) throw new Error(`Yahoo HTTP ${resp.status}`);
+  const data = await resp.json();
+  const result = data && data.chart && data.chart.result && data.chart.result[0];
+  const meta = result && result.meta;
+  const price = meta ? num(meta.regularMarketPrice) : null;
+  if (price === null) return null;
+  const when = meta.regularMarketTime ? new Date(meta.regularMarketTime * 1000) : null;
+  const volumeShares = num(meta.regularMarketVolume);
+  return {
+    price,
+    prevClose: num(meta.previousClose) ?? num(meta.chartPreviousClose),
+    totalLots: volumeShares !== null ? Math.round(volumeShares / 1000) : null,
+    date: when ? when.toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" }).replace(/\//g, "") : "",
+    time: when ? when.toLocaleTimeString("en-GB", { timeZone: "Asia/Taipei", hour12: false }) : "",
+  };
+}
+
+async function fillYahoo(missing) {
+  // missing: [{code, exchange}]；回傳 Map code->yahoo 資料與統計。只在 MIS 缺漏時呼叫。
+  const attemptedItems = missing.slice(0, YAHOO_MAX_REQUESTS);
+  const filled = new Map();
+  let failed = 0;
+  for (let i = 0; i < attemptedItems.length; i += YAHOO_CONCURRENCY) {
+    const batch = attemptedItems.slice(i, i + YAHOO_CONCURRENCY);
+    const results = await Promise.allSettled(batch.map((it) => fetchYahoo(it.code, it.exchange)));
+    results.forEach((r, j) => {
+      if (r.status === "fulfilled" && r.value) filled.set(batch[j].code, r.value);
+      else failed++;
+    });
+  }
+  return {
+    filled,
+    stats: {
+      used: filled.size > 0,
+      attempted: attemptedItems.length,
+      succeeded: filled.size,
+      failed,
+      skippedOverCap: Math.max(0, missing.length - attemptedItems.length),
+      cap: YAHOO_MAX_REQUESTS,
+      concurrency: YAHOO_CONCURRENCY,
+    },
+  };
+}
+
 function num(v) {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : null;
@@ -33,55 +92,87 @@ function num(v) {
 
 module.exports = async (req, res) => {
   try {
-    const exCh = WATCHLIST.map(([ex, code]) => `${ex}_${code}.tw`).join("|");
-    const url =
-      "https://mis.twse.com.tw/stock/api/getStockInfo.jsp" +
-      `?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`;
-    const resp = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0" },
-    });
-    if (!resp.ok) throw new Error(`MIS HTTP ${resp.status}`);
-    const data = await resp.json();
-    const msgs = Array.isArray(data.msgArray) ? data.msgArray : [];
-    const byCode = new Map(msgs.map((m) => [m.c, m]));
+    if (cachedPayload && Date.now() - cachedAt < CACHE_MS) {
+      res.setHeader("Cache-Control", "s-maxage=25, stale-while-revalidate=30");
+      res.status(200).json(cachedPayload);
+      return;
+    }
+    let byCode = new Map();
+    let misError = "";
+    try {
+      const exCh = WATCHLIST.map(([ex, code]) => `${ex}_${code}.tw`).join("|");
+      const url =
+        "https://mis.twse.com.tw/stock/api/getStockInfo.jsp" +
+        `?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`;
+      const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+      if (!resp.ok) throw new Error(`MIS HTTP ${resp.status}`);
+      const data = await resp.json();
+      const msgs = Array.isArray(data.msgArray) ? data.msgArray : [];
+      byCode = new Map(msgs.filter((m) => m && m.c).map((m) => [m.c, m]));
+    } catch (err) {
+      misError = String(err && err.message ? err.message : err);
+    }
+
+    const missing = WATCHLIST.filter(([ex, code]) => {
+      const m = byCode.get(code);
+      return !m || (num(m.z) === null && num(m.trade && m.trade.z) === null);
+    }).map(([exchange, code]) => ({ code, exchange }));
+    const { filled: yahooByCode, stats: fallback } =
+      missing.length ? await fillYahoo(missing) : { filled: new Map(), stats: { used: false, attempted: 0, succeeded: 0, failed: 0, skippedOverCap: 0, cap: YAHOO_MAX_REQUESTS, concurrency: YAHOO_CONCURRENCY } };
+    if (misError) fallback.reason = `MIS 失敗：${misError}`;
 
     const quotes = WATCHLIST.map(([ex, code]) => {
       const m = byCode.get(code) || {};
-      const price = num(m.z) ?? num(m.trade && m.trade.z);
-      const prevClose = num(m.y);
+      const misPrice = num(m.z) ?? num(m.trade && m.trade.z);
+      const y = misPrice === null ? yahooByCode.get(code) : null;
+      const price = misPrice ?? (y ? y.price : null);
+      const prevClose = num(m.y) ?? (y ? y.prevClose : null);
       const change =
         price !== null && prevClose !== null ? +(price - prevClose).toFixed(2) : null;
       const changePct =
         change !== null && prevClose ? +((change / prevClose) * 100).toFixed(2) : null;
-      const lastLots = Math.trunc(num(m.trade && m.trade.v) ?? 0);
-      const time = m.t || (m.trade && m.trade.t) || "";
-      const isCloseAuction = time === "13:30:00" || time === "13:30";
+      const time = y ? y.time : m.t || (m.trade && m.trade.t) || "";
+      const isCloseAuction = !y && (time === "13:30:00" || time === "13:30");
+      const lastLots = y ? null : Math.trunc(num(m.trade && m.trade.v) ?? 0);
       return {
         code,
-        name: m.n || "",
+        name: m.n || NAME_BY_CODE.get(code) || "",
         exchange: ex,
-        date: m.d || "",
+        date: y ? y.date : m.d || "",
         time,
         price,
         prevClose,
         change,
         changePct,
-        totalLots: Math.trunc(num(m.v) ?? 0),
+        totalLots: y ? y.totalLots : Math.trunc(num(m.v) ?? 0),
         lastLots,
         isCloseAuction,
-        isLarge: !isCloseAuction && lastLots >= THRESHOLD_LOTS,
+        isLarge: !y && !isCloseAuction && lastLots >= THRESHOLD_LOTS,
+        source: y ? "yahoo" : price !== null ? "twse" : "missing",
+        sourceLabel: y ? "Yahoo Finance（備援）" : "證交所 MIS",
       };
     });
 
-    res.setHeader("Cache-Control", "s-maxage=15, stale-while-revalidate=30");
-    res.status(200).json({
+    const payload = {
       updatedAt: new Date().toISOString(),
       thresholdLots: THRESHOLD_LOTS,
       count: quotes.length,
       largeCount: quotes.filter((q) => q.isLarge).length,
+      sourceCounts: {
+        twse: quotes.filter((q) => q.source === "twse").length,
+        yahoo: quotes.filter((q) => q.source === "yahoo").length,
+        missing: quotes.filter((q) => q.source === "missing").length,
+      },
+      fallback,
       quotes,
-      note: "資料來源：證交所 MIS 即時行情。最新一筆取樣，兩次更新之間的大單可能漏掉；13:30 收盤集合競價不列為大單。非投資建議。",
-    });
+      note: fallback.used
+        ? "部分股票證交所 MIS 抓不到，改用 Yahoo Finance 備援（免金鑰，標示「備援」）：Yahoo 沒有最新一筆張數，該檔大單判斷降級、不列大單，總量口徑與證交所略有差異。非投資建議。"
+        : "資料來源：證交所 MIS 即時行情。最新一筆取樣，兩次更新之間的大單可能漏掉；13:30 收盤集合競價不列為大單。非投資建議。",
+    };
+    cachedPayload = payload;
+    cachedAt = Date.now();
+    res.setHeader("Cache-Control", "s-maxage=25, stale-while-revalidate=30");
+    res.status(200).json(payload);
   } catch (err) {
     res.status(502).json({ error: String(err && err.message ? err.message : err) });
   }
