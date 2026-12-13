@@ -1163,7 +1163,8 @@ async function checkAlerts() {
       try {
         const r = await fetch(`/api/lookup?code=${encodeURIComponent(a.code)}`);
         if (!r.ok) continue;
-        const q = await r.json();
+        const data = await r.json();
+        const q = data.quote || data;
         if (!evaluateAlert(a, q)) continue;
         a.triggeredAt = Date.now();
         if (!a.name && q.name) a.name = q.name;
