@@ -207,6 +207,47 @@
     th, td { padding: 10px 8px; }
     .alert-form .row { grid-template-columns: 1fr; }
   }
+
+  /* 自選（深色，仿券商 app 自選頁；鉛筆進編輯自選群組） */
+  .watch-box{background:#0b1220;color:#e8edf5;border-radius:14px;overflow:hidden;max-width:720px;padding-bottom:84px}
+  .watch-head,.watch-row{display:grid;grid-template-columns:1.25fr .85fr 1fr .9fr;gap:8px;align-items:center;padding:12px 14px}
+  .watch-head{background:#1b2638;color:#dbe6f5;font-weight:700;position:sticky;top:0}
+  .watch-row{width:100%;min-height:64px;border:0;border-bottom:1px solid rgba(255,255,255,.12);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;touch-action:pan-y}
+  .watch-row:active{background:rgba(255,255,255,.08)}
+  .watch-name{font-size:1.12rem;font-weight:700}.watch-code{color:#8fa3ba;font-size:.85rem}
+  .watch-price,.watch-vol{text-align:right;font-size:1.12rem;font-weight:700}.watch-vol{color:#ffd60a}
+  .watch-chg{text-align:right;font-weight:700}.watch-chg small{display:block;font-size:.85rem}
+  .w-up{color:#ff5252}.w-down{color:#2ee66b}.w-flat{color:#e8edf5}
+  #watch-pencil{position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));z-index:60;width:64px;height:64px;border-radius:50%;border:0;background:#3d8fa3;color:#fff;font-size:30px;box-shadow:0 6px 20px rgba(0,0,0,.35);cursor:pointer}
+  .watch-edit{position:fixed;inset:0;z-index:80;background:#0b1220;color:#e8edf5;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(92px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+  .we-top{display:flex;align-items:center;justify-content:space-between;min-height:52px}
+  .we-top h2{font-size:1.25rem;margin:0}.we-top button{font:inherit;font-size:17px;min-height:44px;min-width:64px;border:0;background:transparent;color:#c7d2e0;cursor:pointer}
+  .we-top .we-save{color:#2f9bff;font-weight:700}
+  .we-chips{display:flex;gap:10px;overflow-x:auto;padding:8px 0 14px;scrollbar-width:none}.we-chips::-webkit-scrollbar{display:none}
+  .we-chip{flex:0 0 auto;min-height:44px;padding:9px 18px;border-radius:10px;border:1px solid #2f9bff;color:#2f9bff;background:transparent;font:inherit;font-weight:700}
+  .we-note{color:#8fa3ba;font-size:.85rem;margin:-6px 0 10px}
+  .we-head,.we-row{display:grid;grid-template-columns:44px 1fr 58px 48px 48px;gap:6px;align-items:center}
+  .we-head{background:#1b2638;padding:10px 8px;font-weight:700;border-radius:8px 8px 0 0}
+  .we-head .we-sort{grid-column:5;font:inherit;font-size:20px;min-height:44px;border:0;background:transparent;color:#2f9bff;cursor:pointer}
+  .we-row{min-height:68px;padding:8px;border-bottom:1px solid rgba(255,255,255,.12);background:#0b1220}
+  .we-row input[type=checkbox],.we-head input[type=checkbox]{width:26px;height:26px;justify-self:center}
+  .we-name{font-size:1.12rem;font-weight:700}.we-code{color:#8fa3ba}
+  .we-toggle{position:relative;width:52px;height:32px;border-radius:999px;border:0;background:#46566b;cursor:pointer;justify-self:center}
+  .we-toggle::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:left .15s}
+  .we-toggle.on{background:#2f9bff}.we-toggle.on::after{left:23px}
+  .we-bell,.we-drag{font:inherit;font-size:22px;min-height:48px;border:0;background:transparent;color:#fff;cursor:pointer}
+  .we-drag{touch-action:none;cursor:grab;font-size:26px;color:#c7d2e0}
+  .we-row.dragging{opacity:.65;background:#1b2638}
+  .we-bottom{position:fixed;left:0;right:0;bottom:0;z-index:81;display:flex;align-items:center;gap:18px;background:#101a2c;padding:12px calc(18px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left))}
+  .we-bottom .sel{margin-right:auto;color:#c7d2e0}.we-bottom .sel b{color:#2f9bff;font-size:1.3rem}
+  .we-bottom button{font:inherit;font-size:17px;font-weight:700;min-height:48px;border:0;background:transparent;cursor:pointer}
+  .we-del{color:#ff5252}.we-add{color:#2f9bff}
+  .we-addbox{margin:12px 0}.we-addbox input{width:100%;font:inherit;font-size:16px;min-height:50px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:#101a2c;color:#fff}
+  #watch-suggestions{list-style:none;margin:8px 0 0;padding:4px;max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:#101a2c;border:1px solid rgba(255,255,255,.25);border-radius:10px}
+  #watch-suggestions button{display:flex;width:100%;min-height:48px;gap:10px;align-items:center;font:inherit;font-size:16px;text-align:left;padding:10px;border:0;background:transparent;color:#fff;cursor:pointer;touch-action:pan-y}
+  #watch-suggestions .s-count{position:sticky;top:-4px;background:#101a2c;padding:8px 10px;color:#8fa3ba}
+  #watch-msg{min-height:1.5em;color:#ffd60a;margin:8px 0}
+  @media(max-width:480px){.watch-head,.watch-row{grid-template-columns:1.15fr .8fr .95fr .85fr;padding:11px 10px}.watch-name{font-size:1.05rem}.watch-price,.watch-vol{font-size:1.02rem}}
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -222,6 +263,7 @@
 
 <nav class="tabs" id="tabs">
   <button type="button" data-tab="large" class="active">大單監控</button>
+  <button type="button" data-tab="watch">自選</button>
   <button type="button" data-tab="obv">OBV 上升（122）</button>
   <button type="button" data-tab="lower">布林下緣（76）</button>
   <button type="button" data-tab="upper">布林上緣（28）</button>
@@ -250,6 +292,30 @@
     <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
   </div>
 </section>
+
+
+<section id="panel-watch" hidden>
+  <div class="summary" id="watch-summary">載入自選中…</div>
+  <div class="watch-box">
+    <div class="watch-head"><span>商品</span><span style="text-align:right">成交</span><span style="text-align:right">漲跌</span><span style="text-align:right">成交量</span></div>
+    <div id="watch-rows"></div>
+  </div>
+  <div class="notes"><p>點任一檔看個股資訊與技術分析；右下角鉛筆可編輯自選群組。自選存在這支手機瀏覽器，每 30 秒更新；證交所抓不到時用 Yahoo 備援並標示。</p></div>
+</section>
+<button type="button" id="watch-pencil" aria-label="編輯自選群組" hidden>✎</button>
+<div class="watch-edit" id="watch-edit" hidden role="dialog" aria-label="編輯自選群組">
+  <div class="we-top"><button type="button" id="we-cancel">取消</button><h2>編輯自選群組</h2><button type="button" class="we-save" id="we-save">儲存</button></div>
+  <div class="we-chips"><button type="button" class="we-chip">近期</button></div>
+  <div class="we-note">目前一個自選群組（近期）；開關關閉的股票儲存後不在自選列表顯示。警示鈴會先儲存並跳到提醒頁預填該檔。</div>
+  <div class="we-addbox" id="we-addbox" hidden>
+    <input id="watch-add-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="輸入中文名稱或代號新增（例：台積電、2330）">
+    <ul id="watch-suggestions" hidden></ul>
+  </div>
+  <div id="watch-msg" role="status"></div>
+  <div class="we-head"><input type="checkbox" id="we-check-all" aria-label="全選"><span id="we-count">商品 (0)</span><span style="text-align:center">警示</span><span></span><button type="button" class="we-sort" id="we-sort" aria-label="依代號排序">⇅</button></div>
+  <div id="we-rows"></div>
+  <div class="we-bottom"><span class="sel">已選擇<br><b id="we-selected">0</b> 檔</span><button type="button" class="we-del" id="we-delete">🗑 刪除</button><button type="button" class="we-add" id="we-add">⊕ 新增</button></div>
+</div>
 
 <section id="panel-lookup" hidden>
   <div class="lookup-wrap">
@@ -392,6 +458,7 @@ async function loadLive(force) {
 setInterval(() => {
   if (["obv", "lower", "upper"].includes(currentTab)) renderIndicators(true);
   if (currentTab === "lookup" && lookupCode) loadLookup(lookupCode);
+  if (currentTab === "watch" && document.getElementById("watch-edit").hidden) loadWatchlist();
 }, 30000);
 
 function sourceBadge(r) {
@@ -916,15 +983,19 @@ function activateTab(tab, focusLookup) {
   const isLookup = tab === "lookup";
   const isList = tab === "list";
   const isAlerts = tab === "alerts";
+  const isWatch = tab === "watch";
   document.getElementById("panel-large").hidden = !isLarge;
+  document.getElementById("panel-watch").hidden = !isWatch;
+  document.getElementById("watch-pencil").hidden = !isWatch;
   document.getElementById("panel-lookup").hidden = !isLookup;
   document.getElementById("panel-list").hidden = !isList;
   document.getElementById("panel-alerts").hidden = !isAlerts;
-  document.getElementById("panel-indicators").hidden = isLarge || isLookup || isList || isAlerts;
-  document.getElementById("search").hidden = isLarge || isLookup || isList || isAlerts;
+  document.getElementById("panel-indicators").hidden = isLarge || isLookup || isList || isAlerts || isWatch;
+  document.getElementById("search").hidden = isLarge || isLookup || isList || isAlerts || isWatch;
   if (isAlerts) initAlertsTab();
   if (isList) initStockList();
-  if (!isLarge && !isLookup && !isList && !isAlerts) renderIndicators();
+  if (!isLarge && !isLookup && !isList && !isAlerts && !isWatch) renderIndicators();
+  if (isWatch) loadWatchlist();
   if (isLookup) {
     loadStockIndex().catch(() => {});
     if (focusLookup) {
@@ -1027,8 +1098,9 @@ document.getElementById("stock-list").addEventListener("click", (e) => {
 /* 返回列表：回到個股列表並還原離開時的捲動位置，不跳亂 */
 document.getElementById("lookup-result").addEventListener("click", (e) => {
   if (!e.target.closest("#si-back")) return;
-  const y = returnTab === "list" ? returnScrollY : 0;
-  activateTab("list", false);
+  const backTab = ["list", "watch"].includes(returnTab) ? returnTab : "list";
+  const y = backTab === returnTab ? returnScrollY : 0;
+  activateTab(backTab, false);
   requestAnimationFrame(() => window.scrollTo(0, y));
 });
 let searchComposing = false;
@@ -1057,6 +1129,105 @@ searchInput.addEventListener("focus", () => cursorToEnd(searchInput));
     try { localStorage.setItem("ck-install-hint-dismissed", "1"); } catch (e) {}
   });
 })();
+
+
+/* 自選：localStorage 保存；預設為使用者截圖中的 10 檔（鑫科 3663、菱光 8249 以 stocks.json 核對） */
+const WATCH_KEY="ck-watchlist-v1";
+const WATCH_DEFAULT=[["6770","力積電","TWSE"],["4919","新唐","TWSE"],["5314","世紀*","TPEx"],["2342","茂矽","TWSE"],["3016","嘉晶","TWSE"],["6182","合晶","TPEx"],["6271","同欣電","TWSE"],["6265","方土昶","TPEx"],["3663","鑫科","TPEx"],["8249","菱光","TWSE"]]
+  .map(([code,name,market])=>({code,name,market,enabled:true}));
+let watchlist;
+try{watchlist=JSON.parse(localStorage.getItem(WATCH_KEY)||"null");}catch(e){watchlist=null;}
+if(!Array.isArray(watchlist)){watchlist=JSON.parse(JSON.stringify(WATCH_DEFAULT));saveWatchlist();}
+function saveWatchlist(){try{localStorage.setItem(WATCH_KEY,JSON.stringify(watchlist));}catch(e){}}
+let watchDraft=[],watchChecked=new Set(),watchSortAsc=true,watchAddComposing=false;
+async function loadWatchlist(){
+  const rows=document.getElementById("watch-rows"),sum=document.getElementById("watch-summary");
+  const enabled=watchlist.filter(x=>x.enabled!==false);
+  if(!enabled.length){rows.innerHTML='<div class="watch-row">自選目前沒有啟用的股票，點右下角鉛筆新增或開啟。</div>';sum.textContent="自選 0 檔啟用中";return;}
+  try{
+    const r=await fetch("/api/watchlist?codes="+encodeURIComponent(enabled.map(x=>x.code).join(",")));
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const d=await r.json(),by=new Map((d.quotes||[]).map(q=>[q.code,q]));
+    const when=new Date(d.updatedAt).toLocaleString("zh-TW",{hour12:false});
+    sum.textContent=`自選 ${enabled.length} 檔｜更新 ${when}`+(d.fallback&&d.fallback.used?`｜Yahoo 備援 ${d.sourceCounts.yahoo} 檔`:"");
+    const y=window.scrollY;
+    rows.innerHTML=enabled.map(x=>{const q=by.get(x.code)||{};const cls=q.change>0?"w-up":q.change<0?"w-down":"w-flat";const sign=q.change>0?"+":"";const arrow=q.change>0?"▲":q.change<0?"▼":"";
+      return `<button type="button" class="watch-row" data-code="${esc(x.code)}" data-name="${esc(x.name)}"><span><span class="watch-name">${esc(x.name)}</span>${q.source==="yahoo"?'<span class="badge obv">備援</span>':""}<br><span class="watch-code">${esc(x.code)}</span></span><span class="watch-price ${cls}">${fmt(q.price)}</span><span class="watch-chg ${cls}">${q.change===null||q.change===undefined?"—":arrow+Math.abs(q.change)}<small>${q.changePct===null||q.changePct===undefined?"":"("+sign+q.changePct+"%)"}</small></span><span class="watch-vol">${fmt(q.totalLots)}</span></button>`;}).join("");
+    if(window.scrollY!==y)window.scrollTo(0,y);
+  }catch(e){sum.innerHTML=`<span class="error">自選載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;}
+}
+document.getElementById("watch-rows").addEventListener("click",e=>{const b=e.target.closest("button[data-code]");if(b)openStockTechnical(b.dataset.code,b.dataset.name);});
+function renderWatchEdit(){
+  document.getElementById("we-count").textContent=`商品 (${watchDraft.length})`;
+  document.getElementById("we-selected").textContent=watchChecked.size;
+  const all=document.getElementById("we-check-all");
+  all.checked=watchDraft.length>0&&watchChecked.size===watchDraft.length;
+  all.indeterminate=watchChecked.size>0&&watchChecked.size<watchDraft.length;
+  document.getElementById("we-rows").innerHTML=watchDraft.map((x,i)=>
+   `<div class="we-row" data-code="${esc(x.code)}"><input type="checkbox" data-we-check="${esc(x.code)}" ${watchChecked.has(x.code)?"checked":""} aria-label="勾選 ${esc(x.name)}"><span><span class="we-name">${esc(x.name)}</span><br><span class="we-code">${esc(x.code)}</span></span><button type="button" class="we-toggle ${x.enabled!==false?"on":""}" data-we-toggle="${i}" aria-label="啟用或停用 ${esc(x.name)}"></button><button type="button" class="we-bell" data-we-bell="${i}" aria-label="設定 ${esc(x.name)} 提醒">🔔</button><button type="button" class="we-drag" data-we-drag="${i}" aria-label="拖曳排序 ${esc(x.name)}">≡</button></div>`).join("")
+   ||'<div class="we-row"><span></span><span>還沒有自選，點下方新增。</span></div>';
+}
+function openWatchEdit(){watchDraft=JSON.parse(JSON.stringify(watchlist));watchChecked=new Set();document.getElementById("watch-msg").textContent="";document.getElementById("we-addbox").hidden=true;renderWatchEdit();document.getElementById("watch-edit").hidden=false;document.getElementById("watch-edit").scrollTop=0;}
+function closeWatchEdit(){document.getElementById("watch-edit").hidden=true;}
+document.getElementById("watch-pencil").addEventListener("click",openWatchEdit);
+document.getElementById("we-cancel").addEventListener("click",closeWatchEdit);
+document.getElementById("we-save").addEventListener("click",()=>{watchlist=JSON.parse(JSON.stringify(watchDraft));saveWatchlist();closeWatchEdit();loadWatchlist();});
+document.getElementById("we-check-all").addEventListener("change",e=>{watchChecked=e.target.checked?new Set(watchDraft.map(x=>x.code)):new Set();renderWatchEdit();});
+document.getElementById("we-sort").addEventListener("click",()=>{watchSortAsc=!watchSortAsc;watchDraft.sort((a,b)=>watchSortAsc?a.code.localeCompare(b.code):b.code.localeCompare(a.code));renderWatchEdit();document.getElementById("watch-msg").textContent=watchSortAsc?"已依代號由小到大排序，儲存後生效。":"已依代號由大到小排序，儲存後生效。";});
+document.getElementById("we-delete").addEventListener("click",()=>{
+  if(!watchChecked.size){document.getElementById("watch-msg").textContent="請先勾選要刪除的股票。";return;}
+  if(!confirm(`確定刪除勾選的 ${watchChecked.size} 檔自選？`))return;
+  watchDraft=watchDraft.filter(x=>!watchChecked.has(x.code));watchChecked=new Set();renderWatchEdit();
+});
+document.getElementById("we-rows").addEventListener("change",e=>{const c=e.target.closest("[data-we-check]");if(!c)return;c.checked?watchChecked.add(c.dataset.weCheck):watchChecked.delete(c.dataset.weCheck);renderWatchEdit();});
+document.getElementById("we-rows").addEventListener("click",e=>{
+  const t=e.target.closest("[data-we-toggle]"),b=e.target.closest("[data-we-bell]");
+  if(t){const x=watchDraft[Number(t.dataset.weToggle)];x.enabled=x.enabled===false;renderWatchEdit();return;}
+  if(b){const x=watchDraft[Number(b.dataset.weBell)];watchlist=JSON.parse(JSON.stringify(watchDraft));saveWatchlist();closeWatchEdit();activateTab("alerts",false);
+    document.getElementById("alert-stock").value=`${x.code} ${x.name}`;
+    document.getElementById("alert-msg").textContent=`已預填 ${x.code} ${x.name}，請選條件與目標值後按新增提醒。`;
+    document.getElementById("alert-value").focus({preventScroll:true});}
+});
+/* 三橫線觸控拖曳排序 */
+let dragState=null;
+document.getElementById("we-rows").addEventListener("pointerdown",e=>{
+  const h=e.target.closest("[data-we-drag]");if(!h)return;e.preventDefault();
+  const row=h.closest(".we-row");dragState={index:Number(h.dataset.weDrag),startY:e.clientY,rowH:row.offsetHeight||68};row.classList.add("dragging");
+  h.setPointerCapture&&e.pointerId!==undefined&&h.setPointerCapture(e.pointerId);
+});
+document.getElementById("we-rows").addEventListener("pointermove",e=>{
+  if(!dragState)return;const steps=Math.round((e.clientY-dragState.startY)/dragState.rowH);if(!steps)return;
+  const from=dragState.index,to=Math.max(0,Math.min(watchDraft.length-1,from+steps));if(to===from)return;
+  const [item]=watchDraft.splice(from,1);watchDraft.splice(to,0,item);dragState.index=to;dragState.startY+=steps*dragState.rowH;renderWatchEdit();
+  const rows=document.querySelectorAll(".we-row");if(rows[to])rows[to].classList.add("dragging");
+});
+const endDrag=()=>{dragState=null;document.querySelectorAll(".we-row.dragging").forEach(r=>r.classList.remove("dragging"));};
+document.getElementById("we-rows").addEventListener("pointerup",endDrag);
+document.getElementById("we-rows").addEventListener("pointercancel",endDrag);
+/* 新增：中文/代號搜尋，全部符合、可滑動、點選加入、重複擋下 */
+const watchAddInput=document.getElementById("watch-add-input"),watchSug=document.getElementById("watch-suggestions");
+function renderWatchSuggestions(){
+  if(watchAddComposing)return;const list=findSuggestions(watchAddInput.value);
+  if(!list.length){watchSug.hidden=true;watchSug.innerHTML="";return;}
+  watchSug.innerHTML=`<li class="s-count">共 ${list.length} 筆（全部顯示，可上下滑動）</li>`+list.map(st=>`<li><button type="button" data-code="${esc(st.code)}" data-name="${esc(st.name)}" data-market="${esc(st.market)}"><b>${esc(st.code)}</b><span>${esc(st.name)}</span><span style="margin-left:auto;color:#8fa3ba">${marketName(st.market)}</span></button></li>`).join("");
+  watchSug.scrollTop=0;watchSug.hidden=false;
+}
+document.getElementById("we-add").addEventListener("click",async()=>{
+  const box=document.getElementById("we-addbox");box.hidden=!box.hidden;
+  if(!box.hidden){try{await loadStockIndex();}catch(e){}watchAddInput.focus({preventScroll:true});cursorToEnd(watchAddInput);renderWatchSuggestions();}
+});
+let watchAddTimer=null;
+watchAddInput.addEventListener("compositionstart",()=>{watchAddComposing=true;});
+watchAddInput.addEventListener("compositionend",()=>{watchAddComposing=false;renderWatchSuggestions();});
+watchAddInput.addEventListener("input",()=>{if(watchAddComposing)return;clearTimeout(watchAddTimer);watchAddTimer=setTimeout(()=>{if(!stockIndex)loadStockIndex().then(renderWatchSuggestions).catch(()=>{});else renderWatchSuggestions();},80);});
+watchAddInput.addEventListener("focus",()=>cursorToEnd(watchAddInput));
+watchSug.addEventListener("click",e=>{
+  const b=e.target.closest("button[data-code]");if(!b)return;
+  if(watchDraft.some(x=>x.code===b.dataset.code)){document.getElementById("watch-msg").textContent=`${b.dataset.code} ${b.dataset.name} 已經在自選裡了。`;return;}
+  watchDraft.push({code:b.dataset.code,name:b.dataset.name,market:b.dataset.market,enabled:true});
+  document.getElementById("watch-msg").textContent=`已加入 ${b.dataset.code} ${b.dataset.name}，按儲存後生效。`;
+  watchAddInput.value="";watchSug.hidden=true;watchAddInput.blur();renderWatchEdit();
+});
 
 /* 自選提醒：存 localStorage，app 開著時每 30 秒檢查，觸發標記避免重複洗版 */
 const ALERT_KEY = "ck-stock-alerts-v1";
