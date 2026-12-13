@@ -44,7 +44,10 @@
   th, td { padding: 8px 10px; border-bottom: 1px solid rgba(128,128,128,.3);
            text-align: right; white-space: nowrap; }
   th:first-child, td:first-child { text-align: left; }
-  th { position: sticky; top: calc(env(safe-area-inset-top) + 60px); background: Canvas; z-index: 5; }
+  /* 表頭不 sticky：表格在 .wrap（overflow-x:auto）捲動容器內，
+     sticky 的 top 會以容器為基準把表頭往下推、蓋住資料列。
+     表頭固定在表格最上方，跟著頁面捲走。 */
+  th { background: Canvas; }
   tr.large { background: rgba(255, 180, 0, .25); font-weight: 700; }
   tr.touch { background: rgba(255, 180, 0, .25); font-weight: 700; }
   tr.clickable { cursor: pointer; }
