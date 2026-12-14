@@ -462,7 +462,7 @@
   <div class="wrap">
   <table>
     <thead id="ind-head"></thead>
-    <tbody id="ind-rows"></tbody>
+    <tbody id="ind-list-rows"></tbody>
   </table>
   </div>
   <div class="notes" id="ind-notes"></div>
@@ -628,7 +628,7 @@ async function renderIndicators(forceLive) {
       (q ? `｜搜尋結果 ${rows.length} 檔` : "") + liveNote;
     document.getElementById("ind-head").innerHTML =
       "<tr>" + view.head.map((h) => `<th>${h}</th>`).join("") + "</tr>";
-    document.getElementById("ind-rows").innerHTML = rows.length
+    document.getElementById("ind-list-rows").innerHTML = rows.length
       ? rows.map((r) => `<tr class="clickable ${view.rowClass ? view.rowClass(r) : ""}" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析">${view.row(r)}</tr>`).join("")
       : `<tr><td colspan="${view.head.length}">沒有符合搜尋的股票。</td></tr>`;
     const d = data.definitions || {};
@@ -960,7 +960,7 @@ function openStockTechnical(code, name) {
   lookupClear.hidden = false;
   startLookup(code, lookupInput.value, true);
 }
-for (const tbodyId of ["rows", "ind-rows"]) {
+for (const tbodyId of ["rows", "ind-list-rows"]) {
   document.getElementById(tbodyId).addEventListener("click", (e) => {
     const tr = e.target.closest("tr[data-code]");
     if (!tr) return;
@@ -1313,11 +1313,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-14.5"></script>
+<script src="/kchart.js?v=2026-12-14.6"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-14.5";
+const APP_VERSION = "2026-12-14.6";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
