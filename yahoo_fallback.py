@@ -73,7 +73,7 @@ def fetch_yahoo_quote(code, market_or_ex, timeout=15):
     }
 
 
-def fetch_yahoo_many(items, max_requests=200, max_workers=4):
+def fetch_yahoo_many(items, max_requests=200, max_workers=4, timeout=15):
     """批次補抓。items: list of (code, market_or_ex)。
 
     回傳 (quotes_by_code, stats)。超過 max_requests 的部分不抓，
@@ -92,7 +92,7 @@ def fetch_yahoo_many(items, max_requests=200, max_workers=4):
     if not todo:
         return quotes, stats
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        for (code, _), q in zip(todo, pool.map(lambda it: fetch_yahoo_quote(it[0], it[1]), todo)):
+        for (code, _), q in zip(todo, pool.map(lambda it: fetch_yahoo_quote(it[0], it[1], timeout=timeout), todo)):
             if q:
                 quotes[code] = q
                 stats["succeeded"] += 1

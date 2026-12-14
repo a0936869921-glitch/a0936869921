@@ -70,7 +70,7 @@ def fetch_mis_batch(batch):
     ex_ch = "|".join(f"{ex}_{code}.tw" for ex, code in batch)
     url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ex_ch}&json=1&delay=0"
     try:
-        data = json.loads(http_get(url, timeout=8))
+        data = json.loads(http_get(url, timeout=5))
         return data.get("msgArray", []), 200
     except urllib.error.HTTPError as e:
         return None, e.code  # 含 403/429 限流，不重試、不硬打
@@ -90,7 +90,7 @@ def fetch_mis(items):
             else:
                 out.extend(msgs)
     # 失敗批次（非限流）補打一輪，逾時批次常只是慢
-    if failed_batches and not any(s in (403, 429) for s in statuses):
+    if failed_batches and len(failed_batches) <= 6 and not any(s in (403, 429) for s in statuses):
         time.sleep(1)
         still = []
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -350,7 +350,7 @@ def main(argv=None):
     if fallback_candidates:
         yahoo_quotes, fb_stats = fetch_yahoo_many(
             [(c, stocks[c]["market"]) for c in fallback_candidates],
-            max_requests=YAHOO_MAX_REQUESTS, max_workers=8)
+            max_requests=YAHOO_MAX_REQUESTS, max_workers=8, timeout=8)
 
     # 第三層備援 Fugle：Yahoo 仍缺、昨日量達門檻者，依昨日量優先補子集
     still_missing = [c for c in fallback_candidates if c not in yahoo_quotes]
@@ -362,7 +362,7 @@ def main(argv=None):
         fugle_quotes, fugle_stats = fetch_fugle_many(fugle_candidates)
 
     judging = now.hour * 60 + now.minute < 13 * 60 + 29  # 13:29 後不判定
-    hits, checked, source_counts = [], 0, {"mis": 0, "yahoo": 0}
+    hits, checked, source_counts = [], 0, {"mis": 0, "yahoo": 0, "fugle": 0}
     series_all = state["series"]
     for code, info in stocks.items():
         m, yq, fq = by_code.get(code), yahoo_quotes.get(code), fugle_quotes.get(code)
