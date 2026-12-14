@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """
-全市場盤中量能爆增監控 — 今日累積量 > 昨日成交量 2 倍
+全市場盤中量能爆增監控 — 定時回報（--report）：今日累積量 >= 昨日量 3 倍且 OBV 正成長
+- 2026-12-14 起取消每 5 分鐘即時通知，改為開盤（09:05）與收盤前 10 分鐘（13:20）
+  各回報一次（--report 模式，輸出 volume_surge_report_latest.json）；
+  OBV 正成長 = 最新 OBV > 20 日前、> OBV 20 日均線、> 5 日前，今日盤中估算。
+  無 --report 的舊模式（>2 倍、同檔一天一次）保留供記錄，不再通知。
 - 範圍：上市+上櫃 4 碼普通股（排除 ETF/ETN/權證/TDR），約 1,900 多檔。
 - 基準：前一交易日成交量，來自證交所 STOCK_DAY_ALL 與櫃買中心
   tpex_mainboard_daily_close_quotes 的最新收盤行情，每日第一次執行時抓取並快取，
@@ -28,6 +32,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BASELINE_PATH = os.path.join(BASE_DIR, "volume_surge_baseline.json")
 STATE_PATH = os.path.join(BASE_DIR, "volume_surge_state.json")
 OUT_PATH = os.path.join(BASE_DIR, "volume_surge_latest.json")
+REPORT_OUT_PATH = os.path.join(BASE_DIR, "volume_surge_report_latest.json")
+REPORT_RATIO_THRESHOLD = 3.0  # 定時回報：今日總量 >= 昨日量 3 倍
 
 RATIO_THRESHOLD = 2.0
 MIN_PREV_LOTS = 200   # 昨日量門檻（張）
@@ -176,11 +182,120 @@ def load_state(today_iso):
     return state
 
 
+
+def _num(v):
+    try:
+        return float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def fetch_yahoo_daily(code, market):
+    """Yahoo 日K（免金鑰）近6個月，供候選股 OBV 計算。回傳 candles 或 None。"""
+    suffix = ".TW" if market == "TWSE" or code in MIS_TSE_EXCEPTIONS else ".TWO"
+    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{code}{suffix}"
+           "?interval=1d&range=6mo")
+    try:
+        data = json.loads(http_get(url, timeout=15))
+    except Exception as e:
+        print(f"Yahoo daily {code} error: {e}", file=sys.stderr)
+        return None
+    result = (data.get("chart") or {}).get("result") or []
+    if not result:
+        return None
+    r0 = result[0]
+    quote = ((r0.get("indicators") or {}).get("quote") or [{}])[0]
+    candles = []
+    for i, ts in enumerate(r0.get("timestamp") or []):
+        close = (quote.get("close") or [None] * (i + 1))[i]
+        vol = (quote.get("volume") or [None] * (i + 1))[i]
+        if close is None:
+            continue
+        candles.append({
+            "date": datetime.fromtimestamp(ts, TW_TZ).strftime("%Y-%m-%d"),
+            "close": float(close),
+            "volume_lots": round((vol or 0) / 1000, 1),
+        })
+    return candles or None
+
+
+def fetch_official_daily(code, market, now):
+    """官方月歷史日K（近3個月）備援：上市 STOCK_DAY、上櫃 tradingStock。"""
+    candles = []
+    for back in (2, 1, 0):
+        y = now.year + (now.month - 1 - back) // 12
+        m = (now.month - 1 - back) % 12 + 1
+        try:
+            if market == "TWSE":
+                url = ("https://www.twse.com.tw/exchangeReport/STOCK_DAY"
+                       f"?response=json&date={y}{m:02d}01&stockNo={code}")
+                rows = json.loads(http_get(url, timeout=15)).get("data") or []
+                for r in rows:
+                    close, shares = _num(r[6]), _num(r[1])
+                    if close is None:
+                        continue
+                    d = r[0].split("/")
+                    candles.append({"date": f"{int(d[0]) + 1911}-{d[1]}-{d[2]}",
+                                    "close": close,
+                                    "volume_lots": round((shares or 0) / 1000, 1)})
+            else:
+                url = ("https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
+                       f"?code={code}&date={y}/{m:02d}/01&id=&response=json")
+                data = json.loads(http_get(url, timeout=15))
+                rows = ((data.get("tables") or [{}])[0].get("data")) or []
+                for r in rows:
+                    close, lots = _num(r[6]), _num(r[1])
+                    if close is None:
+                        continue
+                    d = r[0].split("/")
+                    candles.append({"date": f"{int(d[0]) + 1911}-{d[1]}-{d[2]}",
+                                    "close": close, "volume_lots": lots or 0})
+        except Exception as e:
+            print(f"official daily {code} {y}-{m:02d} error: {e}", file=sys.stderr)
+    by_date = {c["date"]: c for c in candles}
+    return [by_date[d] for d in sorted(by_date)] or None
+
+
+def obv_trend(code, market, today_iso, price, today_lots, now):
+    """OBV 正成長判定：最新 > 20日前、> OBV 20日均線、> 5日前。
+    今日以盤中現價/累積量估算（標示 intraday_estimate）。"""
+    candles = fetch_yahoo_daily(code, market)
+    source = "yahoo_daily"
+    if not candles or len(candles) < 41:
+        official = fetch_official_daily(code, market, now)
+        if official and (not candles or len(official) > len(candles)):
+            candles, source = official, "official_daily"
+    if not candles or len(candles) < 41 or price is None:
+        return {"obv_ok": None, "obv_source": source,
+                "obv_note": "日線資料不足，無法判定 OBV 趨勢"}
+    if candles[-1]["date"] == today_iso:
+        candles[-1] = {"date": today_iso, "close": price, "volume_lots": today_lots}
+    elif candles[-1]["date"] < today_iso:
+        candles.append({"date": today_iso, "close": price, "volume_lots": today_lots})
+    obv, acc = [], 0.0
+    for i, c in enumerate(candles):
+        if i > 0:
+            acc += (1 if c["close"] > candles[i - 1]["close"]
+                    else -1 if c["close"] < candles[i - 1]["close"] else 0) * (c["volume_lots"] or 0)
+        obv.append(acc)
+    last = len(obv) - 1
+    sma20 = sum(obv[last - 19:last + 1]) / 20
+    ok = obv[last] > obv[last - 20] and obv[last] > sma20 and obv[last] > obv[last - 5]
+    return {
+        "obv_ok": ok, "obv_source": source, "intraday_estimate": True,
+        "obv_value": round(obv[last], 1), "obv_20d_ago": round(obv[last - 20], 1),
+        "obv_5d_ago": round(obv[last - 5], 1), "obv_sma20": round(sma20, 1),
+        "obv_note": ("OBV 正成長（最新 > 20日前、> 20日均線、> 5日前；今日盤中估算）"
+                     if ok else "OBV 未呈正成長趨勢（今日盤中估算）"),
+    }
+
+
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
     # 測試模式：模擬 MIS 全缺漏，只對指定/前幾檔走 Yahoo fallback，
     # 不寫 state/output，避免污染正式監控狀態。
     force_yahoo_test = "--force-yahoo-test" in argv
+    report_mode = "--report" in argv
     test_limit = 5
     for a in argv:
         if a.startswith("--test-limit="):
@@ -244,13 +359,15 @@ def main(argv=None):
             source = "mis"
             name = m.get("n") or info["name"]
             time_str = m.get("t", "")
-            price = m.get("z") or (m.get("trade") or {}).get("z")
+            price = _num(m.get("z")) or _num((m.get("trade") or {}).get("z"))
+            prev_close = _num(m.get("y")) or _num(info.get("prev_close"))
         elif yq:
             today_lots = yq["total_lots"]
             source = "yahoo"
             name = info["name"]
             time_str = yq["time"]
             price = yq["price"]
+            prev_close = _num(info.get("prev_close"))
         else:
             continue
         checked += 1
@@ -259,6 +376,17 @@ def main(argv=None):
         if prev_lots < MIN_PREV_LOTS or today_lots < MIN_TODAY_LOTS:
             continue
         ratio = today_lots / prev_lots if prev_lots else 0
+        if report_mode:
+            if ratio >= REPORT_RATIO_THRESHOLD:
+                change_pct = (round((price - prev_close) / prev_close * 100, 2)
+                              if price and prev_close else None)
+                hits.append({
+                    "code": code, "name": name, "market": info["market"],
+                    "time": time_str, "price": price, "change_pct": change_pct,
+                    "today_lots": today_lots, "prev_lots": prev_lots,
+                    "ratio": round(ratio, 2), "source": source,
+                })
+            continue
         if ratio > RATIO_THRESHOLD and code not in notified:
             hits.append({
                 "code": code,
@@ -274,6 +402,42 @@ def main(argv=None):
             notified.add(code)
 
     hits.sort(key=lambda h: h["ratio"], reverse=True)
+    if report_mode:
+        # 只對通過 3 倍量能的候選股算 OBV，控制請求量（4 路並行）
+        from concurrent.futures import ThreadPoolExecutor
+        def _obv(h):
+            return obv_trend(h["code"], h["market"], today_iso,
+                             h["price"], h["today_lots"], now)
+        if hits:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                for h, o in zip(hits, pool.map(_obv, hits)):
+                    h.update(o)
+        matched = [h for h in hits if h.get("obv_ok")]
+        result = {
+            "mode": "report",
+            "checked_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+            "baseline_date": baseline.get("baseline_date"),
+            "baseline_stale": bool(baseline.get("stale")),
+            "universe_count": len(stocks),
+            "checked_count": checked,
+            "missing_count": len(stocks) - checked,
+            "failed_batches": failed_batches,
+            "source_counts": source_counts,
+            "fallback": fallback,
+            "thresholds": {
+                "ratio_gte": REPORT_RATIO_THRESHOLD,
+                "min_prev_lots": MIN_PREV_LOTS,
+                "min_today_lots": MIN_TODAY_LOTS,
+                "obv": "最新OBV > 20日前 且 > OBV 20日均線 且 > 5日前（今日盤中估算）",
+            },
+            "candidates_3x": hits,
+            "hits": matched,
+            "note": "定時回報模式：今日累積總量 >= 昨日量 3 倍（昨日量>=200張、今日量>=500張）且 OBV 正成長才列入 hits；OBV 今日以現價/累積量盤中估算，正式以收盤為準。非投資建議。",
+        }
+        with open(REPORT_OUT_PATH, "w", encoding="utf-8") as f:
+            json.dump(result, f, ensure_ascii=False, indent=2)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return result
     result = {
         "checked_at": now.strftime("%Y-%m-%d %H:%M:%S"),
         "baseline_date": baseline.get("baseline_date"),

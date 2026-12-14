@@ -156,8 +156,11 @@ RSI(14)、KD(9,3,3)、MACD(12,26,9)（含金叉死叉／超買超賣標示）、
 - Yahoo 沒有最新一筆成交張數：備援列 `lastLots=null`，大單判斷降級
   （不列大單），總量口徑與證交所略有差異，價格可能略延遲。
 - 本機監控程式同步進 repo：`large_order_scan.py`（含跨日基準修正與
-  Yahoo 備援）、`volume_surge_scan.py`（全市場量能爆增：今日量 > 昨日量
-  2 倍、昨日 >= 200 張且今日 >= 500 張、同檔一天一次）、
+  Yahoo 備援）、`volume_surge_scan.py`（全市場量能爆增定時回報，2026-12-14 起：取消每 5 分鐘即時通知，
+  改開盤 09:05 與收盤前 10 分鐘 13:20 各回報一次；條件今日總量 >= 昨日量 3 倍、
+  昨日 >= 200 張、今日 >= 500 張，且 OBV 正成長趨勢（最新 OBV > 20 日前、
+  > OBV 20 日均線、> 5 日前，今日盤中估算）；`--report` 模式輸出
+  `volume_surge_report_latest.json`，無符合也回報）、
   `yahoo_fallback.py`、`finmind_backup.py`（免 token 歷史日資料交叉驗證，
   非關鍵路徑）、`DATA_SOURCES.md`（資料來源與額度說明）。
   執行狀態／輸出 JSON（`*_state.json`、`*_latest.json`、
