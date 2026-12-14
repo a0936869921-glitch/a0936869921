@@ -5,7 +5,7 @@
 // 本檔案不包含任何金鑰/token。僅供資料判定參考，非投資建議。
 
 const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]);
-const MONTHS = 18;
+const MONTHS = 13;
 const cache = new Map();
 const MINUTE = {
   "1": { interval: "1m", range: "5d", label: "1分" },
@@ -15,6 +15,16 @@ const MINUTE = {
   "60": { interval: "60m", range: "6mo", label: "60分" },
 };
 const PERIOD_LABEL = { d: "日線", w: "週線", m: "月線" };
+let STOCK_MARKET = null;
+function stockMarket(code) {
+  if (!STOCK_MARKET) {
+    STOCK_MARKET = new Map();
+    try {
+      for (const [c, , m] of require("../stocks.json").stocks) STOCK_MARKET.set(c, m);
+    } catch (e) { /* 無索引時走探測 */ }
+  }
+  return STOCK_MARKET.get(code) || null;
+}
 
 function num(v) {
   if (v === null || v === undefined) return null;
@@ -71,25 +81,33 @@ async function fetchTpexMonth(code, y, m) {
 }
 async function fetchOfficialDaily(code) {
   const months = monthList(MONTHS);
-  const markets = TSE_OVERRIDE.has(code)
-    ? [["TPEx", fetchTpexMonth], ["TWSE", fetchTwseMonth]]
-    : [["TWSE", fetchTwseMonth], ["TPEx", fetchTpexMonth]];
-  /* 先平行探測最近一個月判斷上市/上櫃，避免上櫃股先白抓18個月上市資料（盤中曾慢到7秒） */
-  const last = months[months.length - 1];
-  const probes = await Promise.all(markets.map(([market, fn]) =>
-    fn(code, last.y, last.m).catch(() => []).then((rows) => ({ market, fn, rows }))));
-  probes.sort((a, b) => b.rows.length - a.rows.length);
-  for (const { market, fn, rows } of probes) {
-    if (!rows.length) continue;
-    const rest = months.slice(0, -1);
-    const parts = await Promise.all(rest.map(({ y, m }) => fn(code, y, m).catch(() => [])));
-    const candles = [...parts.flat(), ...rows];
+  const known = stockMarket(code);
+  /* 櫃買官方端點盤中單月回應5秒以上、逐月抓會逾時缺月（實測18秒僅138根）；
+     上櫃日線直接用 Yahoo 日K備援（標示來源），上市維持官方。 */
+  if (known === "TPEx" && !TSE_OVERRIDE.has(code)) return null;
+  const all = [["TWSE", fetchTwseMonth], ["TPEx", fetchTpexMonth]];
+  const markets = known
+    ? all.filter(([m]) => m === known).concat(all.filter(([m]) => m !== known))
+    : all;
+  for (const [market, fn] of markets) {
+    /* 分批平行（每批6個月）避免官方端點盤中被打爆逾時；已知市場只抓正確那邊 */
+    const parts = [];
+    for (let i = 0; i < months.length; i += 6) {
+      const batch = months.slice(i, i + 6);
+      parts.push(...await Promise.all(batch.map(({ y, m }) => fn(code, y, m).catch(() => []))));
+      if (known && market === known && i === 0 && !parts.flat().length) break;
+    }
+    const candles = parts.flat();
     if (candles.length >= 30) return { candles, market };
+    if (known && market === known && candles.length) return { candles, market };
   }
   return null;
 }
 function yahooSuffixes(code) {
-  return TSE_OVERRIDE.has(code) ? [["TW", "TPEx"]] : [["TW", "TWSE"], ["TWO", "TPEx"]];
+  if (TSE_OVERRIDE.has(code)) return [["TW", "TPEx"]];
+  return stockMarket(code) === "TPEx"
+    ? [["TWO", "TPEx"], ["TW", "TWSE"]]
+    : [["TW", "TWSE"], ["TWO", "TPEx"]];
 }
 async function fetchYahoo(code, interval, range) {
   for (const [suffix, market] of yahooSuffixes(code)) {
