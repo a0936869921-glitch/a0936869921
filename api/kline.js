@@ -71,12 +71,19 @@ async function fetchTpexMonth(code, y, m) {
 }
 async function fetchOfficialDaily(code) {
   const months = monthList(MONTHS);
-  const order = TSE_OVERRIDE.has(code)
+  const markets = TSE_OVERRIDE.has(code)
     ? [["TPEx", fetchTpexMonth], ["TWSE", fetchTwseMonth]]
     : [["TWSE", fetchTwseMonth], ["TPEx", fetchTpexMonth]];
-  for (const [market, fn] of order) {
-    const parts = await Promise.all(months.map(({ y, m }) => fn(code, y, m).catch(() => [])));
-    const candles = parts.flat();
+  /* 先平行探測最近一個月判斷上市/上櫃，避免上櫃股先白抓18個月上市資料（盤中曾慢到7秒） */
+  const last = months[months.length - 1];
+  const probes = await Promise.all(markets.map(([market, fn]) =>
+    fn(code, last.y, last.m).catch(() => []).then((rows) => ({ market, fn, rows }))));
+  probes.sort((a, b) => b.rows.length - a.rows.length);
+  for (const { market, fn, rows } of probes) {
+    if (!rows.length) continue;
+    const rest = months.slice(0, -1);
+    const parts = await Promise.all(rest.map(({ y, m }) => fn(code, y, m).catch(() => [])));
+    const candles = [...parts.flat(), ...rows];
     if (candles.length >= 30) return { candles, market };
   }
   return null;
