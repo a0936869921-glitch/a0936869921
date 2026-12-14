@@ -133,6 +133,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _to_price(v):
+    try:
+        p = float(v)
+    except (TypeError, ValueError):
+        return None
+    return p if p > 0 else None
+
+
 def fugle_quote(symbol):
     """經 custom.fugle surrogate 認證抓報價（total.tradeVolume 單位: 張）。"""
     sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
@@ -144,11 +152,89 @@ def fugle_quote(symbol):
     with opener.open(req, timeout=10) as r:
         data = read_json_response(r)
     total = (data.get("total") or {}).get("tradeVolume")
-    price = data.get("lastPrice") or data.get("closePrice")
-    if total is None:
+    price = _to_price(data.get("lastPrice") or data.get("closePrice"))
+    if total is None and price is None:
         return None
-    return {"code": symbol, "total_lots": float(total), "price": price,
+    return {"code": symbol,
+            "total_lots": float(total) if total is not None else None,
+            "price": price, "change_pct": data.get("changePercent"),
+            "prev_close": _to_price(data.get("previousClose")),
             "name": data.get("name"), "source": "fugle"}
+
+
+def _apply_price(hit, price, change_pct, source):
+    """把補到的價格/漲跌幅寫入 hit；回傳是否成功補價。"""
+    price = _to_price(price)
+    if price is None:
+        return False
+    hit["price"] = price
+    hit["price_source"] = source
+    if change_pct is not None:
+        try:
+            hit["change_pct"] = round(float(change_pct), 2)
+        except (TypeError, ValueError):
+            pass
+    if hit.get("change_pct") is None and _to_price(hit.get("prev_close")):
+        pc = float(hit["prev_close"])
+        hit["change_pct"] = round((price - pc) / pc * 100, 2)
+    return True
+
+
+def fill_top5_prices(top5):
+    """排行前5缺價補價：MIS 已有價直接用；缺者 Fugle quote（≤5次）
+    → Yahoo 備援。只補排行名單，不增加全市場抓取負擔。
+    MIS 成交價欄 z 常間歇回 '-'（2026-12-14 實測），故需補價。
+    回傳 stats。"""
+    stats = {"needed": 0, "filled_fugle": 0, "filled_yahoo": 0,
+             "still_missing": 0, "fugle_stopped_reason": None}
+    todo = []
+    for h in top5:
+        if _to_price(h.get("price")) is not None:
+            h.setdefault("price_source", h.get("source"))
+            if h.get("change_pct") is None:
+                _apply_price(h, h["price"], None, h["price_source"])
+        else:
+            todo.append(h)
+    stats["needed"] = len(todo)
+    # Fugle 先補（逐檔、最多5次，401/403/429 立即停）
+    remaining = []
+    for h in todo:
+        if stats["fugle_stopped_reason"]:
+            remaining.append(h)
+            continue
+        try:
+            q = fugle_quote(h["code"])
+        except urllib.error.HTTPError as e:
+            q = None
+            if e.code in (401, 403, 429):
+                stats["fugle_stopped_reason"] = f"http_{e.code}"
+        except Exception:
+            q = None
+        if q and _apply_price(h, q.get("price"), q.get("change_pct"), "fugle"):
+            if q.get("prev_close") and not h.get("prev_close"):
+                h["prev_close"] = q["prev_close"]
+                _apply_price(h, h["price"], q.get("change_pct"), "fugle")
+            stats["filled_fugle"] += 1
+        else:
+            remaining.append(h)
+    # Yahoo 再補
+    if remaining:
+        quotes, _ = fetch_yahoo_many(
+            [(h["code"], h["market"]) for h in remaining],
+            max_requests=len(remaining), max_workers=4, timeout=8)
+        still = []
+        for h in remaining:
+            q = quotes.get(h["code"])
+            if q and _apply_price(h, q.get("price"), None, "yahoo"):
+                stats["filled_yahoo"] += 1
+            else:
+                still.append(h)
+        remaining = still
+    for h in remaining:
+        h["price_source"] = None
+        h["price_note"] = "價格未知（MIS成交價缺漏，Fugle/Yahoo補價失敗）"
+    stats["still_missing"] = len(remaining)
+    return stats
 
 
 def fetch_fugle_many(codes):
@@ -164,7 +250,7 @@ def fetch_fugle_many(codes):
     stats["attempted"] += 1
     try:
         q = fugle_quote(todo[0])
-        if q:
+        if q and q.get("total_lots") is not None:
             quotes[todo[0]] = q
             stats["succeeded"] += 1
         else:
@@ -189,7 +275,7 @@ def fetch_fugle_many(codes):
                 return code, None, None
         with ThreadPoolExecutor(max_workers=4) as pool:
             for code, q, status in pool.map(_one, rest):
-                if q:
+                if q and q.get("total_lots") is not None:
                     quotes[code] = q
                     stats["succeeded"] += 1
                 else:
@@ -419,16 +505,15 @@ def main(argv=None):
         d = detect(series_all[code], now_ts, source)
         if not d or not d["burst"]:
             continue
-        prev_close = None
-        try:
-            prev_close = float(info.get("prev_close"))
-        except (TypeError, ValueError):
-            pass
+        prev_close = _to_price(m.get("y")) if m else None
+        if prev_close is None:
+            prev_close = _to_price(info.get("prev_close"))
         change_pct = (round((price - prev_close) / prev_close * 100, 2)
                       if price and prev_close else None)
         hits.append({
             "code": code, "name": name, "market": info["market"],
-            "price": price, "change_pct": change_pct,
+            "price": price, "change_pct": change_pct, "prev_close": prev_close,
+            "price_source": source if price else None,
             "today_lots": lots, "prev_lots": info["prev_lots"],
             "source": source, "score": score_of(d), **d,
         })
@@ -449,6 +534,10 @@ def main(argv=None):
             notified[h["code"]] = {"ts": now_ts, "ratio": ratio}
     state["notified"] = {c: v for c, v in notified.items()
                          if now_ts - v["ts"] < 3600}
+
+    price_fill = fill_top5_prices(fresh[:5]) if fresh else {
+        "needed": 0, "filled_fugle": 0, "filled_yahoo": 0,
+        "still_missing": 0, "fugle_stopped_reason": None}
 
     missing = len(stocks) - checked
     missing_ratio = missing / len(stocks) if stocks else 0
@@ -471,7 +560,7 @@ def main(argv=None):
         "fugle_fallback": {"candidate_count": len(fugle_candidates), **fugle_stats},
         "judging": judging, "dry_run": dry_run, "sampling_mode": sampling_mode,
         "hits_total": len(hits), "hits_fresh": len(fresh),
-        "top5": fresh[:5], "hits": fresh,
+        "top5": fresh[:5], "hits": fresh, "price_fill": price_fill,
         "quota_warn": quota_warn, "rate_limited": rate_limited,
         "note": "1分量>=前20分平均x3且>=100張，或5分量>=前30分平均x2.5且>=300張；"
                 "排行依爆量倍數與量能強度，量能強弱排行非買賣建議；"
@@ -491,6 +580,7 @@ def main(argv=None):
         "fallback": result["fallback"], "fugle_fallback": result["fugle_fallback"],
         "rate_limited": rate_limited,
         "top5": fresh[:5], "hits_fresh": len(fresh), "sampling_mode": sampling_mode,
+        "price_fill": price_fill,
     }
     print(json.dumps(payload, ensure_ascii=False))
     return 0
