@@ -48,6 +48,9 @@
                  left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px;
                  background: #e65100; }
   .tabs button:active { background: rgba(255,255,255,.1); }
+  .ind-date-row { display:flex; align-items:center; gap:8px; margin:8px 0; flex-wrap:wrap; }
+  .ind-date-row label { font-weight:600; }
+  .ind-date-select { font:inherit; font-size:16px; min-height:48px; padding:8px 10px; border-radius:10px; }
   .search { width: 100%; max-width: 420px; font: inherit; font-size: 16px; min-height: 48px; padding: 10px 12px;
             border-radius: 8px; border: 1px solid rgba(128,128,128,.5);
             background: transparent; color: inherit; margin-bottom: 12px; }
@@ -458,6 +461,7 @@
 </section>
 
 <section id="panel-indicators" hidden>
+  <div class="ind-date-row"><label for="ind-date-select">名單日期</label><select class="ind-date-select" id="ind-date-select" aria-label="選擇名單日期"><option value="">最新名單</option></select><span>歷史名單保留 30 天，可隨時查察</span></div>
   <div class="summary" id="ind-summary">載入中…</div>
   <div class="wrap">
   <table>
@@ -465,6 +469,7 @@
     <tbody id="ind-list-rows"></tbody>
   </table>
   </div>
+  <div id="ind-removed"></div>
   <div class="notes" id="ind-notes"></div>
 </section>
 
@@ -509,6 +514,8 @@ setInterval(() => { if (currentTab === "large") load(); }, 30000);
 
 /* OBV / 布林通道盤後篩選 */
 let indicators = null;
+let indHistoryDate = ""; // "" = 最新名單；YYYY-MM-DD = 歷史名單
+let indHistoryCache = {};
 let liveData = null;
 let liveFetchedAt = 0;
 let liveByCode = new Map();
@@ -523,16 +530,20 @@ async function loadLive(force) {
   return liveData;
 }
 setInterval(() => {
-  if (["obv", "lower", "upper"].includes(currentTab)) renderIndicators(true);
+  if (["obv", "lower", "upper"].includes(currentTab) && !indHistoryDate) renderIndicators(true);
   if (currentTab === "lookup" && lookupCode) loadLookup(lookupCode);
   if (currentTab === "watch" && document.getElementById("watch-edit").hidden) loadWatchlist();
 }, 30000);
 
+let indAdded = new Set();
 function sourceBadge(r) {
+  const nb = indAdded.has(r.code) ? '<span class="badge obv">新進</span>' : "";
+  if (indHistoryDate) return nb;
   const q = liveByCode.get(r.code);
-  return q && q.source === "yahoo" ? '<span class="badge obv">備援</span>' : "";
+  return nb + (q && q.source === "yahoo" ? '<span class="badge obv">備援</span>' : "");
 }
 function livePriceCell(r) {
+  if (indHistoryDate) return "<td>—（歷史）</td><td>—</td>";
   const q = liveByCode.get(r.code);
   if (!q || !q.available) return "<td>—</td><td>—</td>";
   const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
@@ -540,6 +551,7 @@ function livePriceCell(r) {
   return `<td>${fmt(q.price)}</td><td class="${cls}">${q.changePct === null ? "—" : sign + q.changePct + "%"}</td>`;
 }
 function obvLiveCells(r) {
+  if (indHistoryDate) return "<td>—</td><td>—（歷史名單）</td>";
   const q = liveByCode.get(r.code);
   if (!q || !q.available) return "<td>—</td><td>—</td>";
   const dir = q.obvDirection > 0 ? "▲ 往上" : q.obvDirection < 0 ? "▼ 往下" : "— 持平";
@@ -547,6 +559,7 @@ function obvLiveCells(r) {
   return `<td>${fmt(q.totalLots)}</td><td class="${cls}">${dir}（${fmt(q.obvEstimateLots)} 張）</td>`;
 }
 function bollingerLive(r) {
+  if (indHistoryDate) return { pctB: null, status: "歷史名單", touch: false };
   const q = liveByCode.get(r.code);
   if (!q || !q.available || r.upper === r.lower) return { pctB: null, status: "—", touch: false };
   const pctB = +(((q.price - r.lower) / (r.upper - r.lower))).toFixed(3);
@@ -562,7 +575,7 @@ const VIEWS = {
   obv: {
     title: "OBV 上升",
     key: "obv_uptrend",
-    head: ["代號／名稱", "市場", "12/11 收盤", "即時價", "即時漲跌幅", "今日累積量（張）", "今日量能方向（OBV 估算）", "OBV 強度", "20 日漲幅", "20 日均量（張）"],
+    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "今日累積量（張）", "今日量能方向（OBV 估算）", "OBV 強度", "20 日漲幅", "20 日均量（張）"],
     row: (r) => {
       const cls = r.price_pct_20d > 0 ? "up" : r.price_pct_20d < 0 ? "down" : "";
       const sign = r.price_pct_20d > 0 ? "+" : "";
@@ -575,7 +588,7 @@ const VIEWS = {
   lower: {
     title: "布林下緣",
     key: "bollinger_lower",
-    head: ["代號／名稱", "市場", "12/11 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "12/11 %B", "下軌", "上軌", "20 日均量（張）"],
+    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "下軌", "上軌", "20 日均量（張）"],
     row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
       <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
       <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
@@ -586,7 +599,7 @@ const VIEWS = {
   upper: {
     title: "布林上緣",
     key: "bollinger_upper",
-    head: ["代號／名稱", "市場", "12/11 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "12/11 %B", "下軌", "上軌", "20 日均量（張）"],
+    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "下軌", "上軌", "20 日均量（張）"],
     row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
       <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
       <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
@@ -597,20 +610,48 @@ const VIEWS = {
 };
 
 async function loadIndicators() {
+  if (indHistoryDate) {
+    if (indHistoryCache[indHistoryDate]) return indHistoryCache[indHistoryDate];
+    const r = await fetch("/indicators_history/" + indHistoryDate + ".json", { cache: "no-store" });
+    if (!r.ok) throw new Error("歷史名單 HTTP " + r.status);
+    indHistoryCache[indHistoryDate] = await r.json();
+    return indHistoryCache[indHistoryDate];
+  }
   if (indicators) return indicators;
-  const r = await fetch("/indicators.json");
+  const r = await fetch("/indicators.json", { cache: "no-store" });
   if (!r.ok) throw new Error("HTTP " + r.status);
   indicators = await r.json();
   return indicators;
 }
 
+async function loadIndDateOptions() {
+  const sel = document.getElementById("ind-date-select");
+  try {
+    const [latest, idx] = await Promise.all([
+      fetch("/indicators.json", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/indicators_history/index.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : { dates: [] }).catch(() => ({ dates: [] })),
+    ]);
+    if (!indicators) indicators = latest;
+    const dates = [...new Set([latest.as_of, ...(idx.dates || [])])].sort().reverse();
+    sel.innerHTML = dates.map((d, i) =>
+      `<option value="${i === 0 ? "" : d}">${d} 收盤${i === 0 ? "（最新）" : ""}</option>`).join("");
+    sel.value = indHistoryDate;
+  } catch (_) { /* 日期選單載入失敗不擋列表 */ }
+}
+document.getElementById("ind-date-select").addEventListener("change", (e) => {
+  indHistoryDate = e.target.value;
+  renderIndicators(false);
+});
+
 async function renderIndicators(forceLive) {
+  loadIndDateOptions();
   const view = VIEWS[currentTab];
   const summary = document.getElementById("ind-summary");
   try {
     const data = await loadIndicators();
+    indAdded = new Set(((data.added || {})[view.key]) || []);
     let liveError = "";
-    try { await loadLive(forceLive); } catch (e) { liveError = e.message; }
+    if (!indHistoryDate) { try { await loadLive(forceLive); } catch (e) { liveError = e.message; } }
     const q = document.getElementById("search").value.trim().toLowerCase();
     const all = data[view.key] || [];
     const rows = q
@@ -624,16 +665,26 @@ async function renderIndicators(forceLive) {
           (liveData.fallback && liveData.fallback.used ? `、Yahoo 備援 ${liveData.sourceCounts.yahoo} 檔` : "")
         : "";
     summary.textContent =
-      `${view.title}｜清單資料日期 ${data.as_of} 收盤（盤後篩選）｜共 ${all.length} 檔` +
+      `${view.title}｜名單日期：${data.as_of} 收盤${indHistoryDate ? "（歷史名單，價格為該日收盤，不顯示即時價）" : "（最新，盤後篩選）"}｜共 ${all.length} 檔` +
       (q ? `｜搜尋結果 ${rows.length} 檔` : "") + liveNote;
+    const asofLabel = (data.as_of || "").slice(5).replace("-", "/");
     document.getElementById("ind-head").innerHTML =
-      "<tr>" + view.head.map((h) => `<th>${h}</th>`).join("") + "</tr>";
+      "<tr>" + view.head.map((h) => `<th>${h.replace("__ASOF__", asofLabel)}</th>`).join("") + "</tr>";
     document.getElementById("ind-list-rows").innerHTML = rows.length
       ? rows.map((r) => `<tr class="clickable ${view.rowClass ? view.rowClass(r) : ""}" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析">${view.row(r)}</tr>`).join("")
       : `<tr><td colspan="${view.head.length}">沒有符合搜尋的股票。</td></tr>`;
+    const removedRows = ((data.removed || {})[view.key]) || null;
+    document.getElementById("ind-removed").innerHTML = removedRows === null
+      ? `<div class="notes"><p>${view.title}：此日期為首份紀錄，無移出紀錄。</p></div>`
+      : `<h3 style="margin:16px 0 8px">${view.title} 今日移出（${removedRows.length} 檔${data.compared_to ? `，與 ${esc(data.compared_to)} 名單比對` : ""}）</h3>` +
+        (removedRows.length
+          ? `<div class="wrap"><table><thead><tr><th>代號／名稱</th><th>市場</th><th>收盤</th><th>移出原因（出處說明）</th></tr></thead><tbody>` +
+            removedRows.map((r) => `<tr class="clickable" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析"><td>${esc(r.code)} ${esc(r.name)}</td><td>${marketName(r.market)}</td><td>${r.close === null || r.close === undefined ? "—" : fmt(r.close)}</td><td style="white-space:normal;text-align:left">${esc(r.reason)}</td></tr>`).join("") +
+            `</tbody></table></div>`
+          : `<div class="notes"><p>今日無移出。</p></div>`);
     const d = data.definitions || {};
     document.getElementById("ind-notes").innerHTML =
-      `<p>點任一檔股票，直接跳到個股查詢並顯示技術分析。</p>` +
+      `<p>點任一檔股票，直接跳到個股查詢並顯示技術分析。名單每個交易日收盤後自動更新，歷史名單保留 30 天，可用上方「名單日期」隨時查察；歷史名單顯示該日收盤價，不混入今日即時價。</p>` +
       `<p>篩選範圍：${esc(d.scope || "")}</p>` +
       `<p>${esc(d.obv_uptrend || "")}</p>` +
       `<p>${esc(d.bollinger || "")}</p>` +
@@ -1313,11 +1364,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-14.6"></script>
+<script src="/kchart.js?v=2026-12-14.7"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-14.6";
+const APP_VERSION = "2026-12-14.7";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
