@@ -6,7 +6,7 @@
 ## 資料來源
 
 - 證交所 MIS 即時行情（免金鑰）：主要取樣來源，監控 44 檔權值／熱門股（2026-12-14 起排除所有 ETF）
-- Fugle 逐筆成交（選用）：有金鑰時用來確認是否真為單筆大單
+- Fugle 逐筆成交：經 Muse custom.fugle 連接器（surrogate 認證）確認候選股是否真為單筆大單，只打候選股、每輪上限 20 檔
 
 ## 使用方式
 
@@ -14,13 +14,7 @@
 python3 large_order_scan.py
 ```
 
-選用 Fugle 確認時，把金鑰放在環境變數，不要寫進程式碼或提交到 GitHub：
-
-```bash
-FUGLE_API_KEY="<your-fugle-api-key>" python3 large_order_scan.py
-```
-
-Fugle 金鑰在 https://developer.fugle.tw 的 API Key 頁面申請。
+Fugle 金鑰存在 Muse 安全保管庫，程式不讀環境變數、不含金鑰；單獨在 repo 環境執行時 Fugle 確認會標未確認，MIS 主監控不受影響。
 
 ## 限制
 

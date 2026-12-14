@@ -4,16 +4,19 @@
 - 資料來源：證交所 MIS 即時行情 (免金鑰) 為主；MIS 抓不到的股票用
   Yahoo Finance 備援補價格與累積總量（yahoo_fallback.py，免金鑰）。
   Yahoo 沒有最新一筆張數，備援只能用「5 分鐘總量增加」分支判斷，
-  命中標示 source=yahoo。Fugle 逐筆 (有金鑰時用來確認)。
-- 300 張 = 300,000 股。MIS 的 trade.v 單位是「張」，Fugle trades 的 volume 單位是「股」。
+  命中標示 source=yahoo。Fugle 逐筆確認走 custom.fugle 連接器
+  (surrogate 認證，金鑰不在程式/環境變數裡)，只確認本輪候選股。
+- MIS 的 trade.v、Fugle trades 的 size/volume 單位都是「張」
+  (2026-12-14 實測)。Fugle trades 只回最近 50 筆，確認窗口有限。
 - 注意：13:30 收盤集合競價的 trade.v 是集合撮合量，不是單筆，要排除。
 - 監控方式是取樣：每 5 分鐘抓一次當下最新一筆成交量 + 總量變化，會漏掉兩次取樣之間的大單。
   要完整逐筆才需要 Fugle WebSocket (Developer 方案以上) 或券商看盤軟體。
 """
 import json
 import os
-import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone, timedelta
 
@@ -23,7 +26,8 @@ from yahoo_fallback import fetch_yahoo_many
 STATE_PATH = os.path.join(os.path.dirname(__file__), "large_order_state.json")
 OUT_PATH = os.path.join(os.path.dirname(__file__), "large_order_latest.json")
 THRESHOLD_LOTS = 300  # 張
-THRESHOLD_SHARES = 300_000  # 股
+FUGLE_MAX_PER_RUN = 20  # 每輪最多確認檔數 (免費 60 次/分，節流保護額度)
+FUGLE_INTERVAL_SEC = 1.1
 
 # 44 檔個股（2026-12-14 使用者要求排除所有 ETF，原 55 檔移除 11 檔 ETF）。
 # 之後有 Fugle 金鑰時，改用 Fugle /intraday/tickers 一次拿全市場。
@@ -77,27 +81,77 @@ def save_state(state):
     with open(STATE_PATH, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
 
-def fugle_confirm(api_key, symbol, min_shares=THRESHOLD_SHARES):
-    """有金鑰時，用 Fugle /intraday/trades 確認最近逐筆有無單筆 >=300 張。"""
-    try:
-        url = f"https://api.fugle.tw/marketdata/v1.0/stock/intraday/trades/{symbol}"
-        req = urllib.request.Request(url, headers={"X-API-KEY": api_key, "User-Agent": "Muse/1.0"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            data = json.loads(r.read().decode("utf-8"))
-        hits = []
-        for t in data.get("data", {}).get("trades", []) if isinstance(data.get("data"), dict) else []:
-            vol = t.get("volume") or t.get("size") or 0
-            if vol >= min_shares:
-                hits.append({
-                    "time": t.get("time") or t.get("at"),
-                    "price": t.get("price"),
-                    "volume_shares": vol,
-                    "volume_lots": vol / 1000,
-                    "bid_ask": t.get("bidAsk"),
-                })
-        return hits
-    except Exception as e:
-        return [{"error": str(e)}]
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        raise RuntimeError("redirect refused")
+
+def fugle_trades(symbol):
+    """經 custom.fugle surrogate 認證抓最近逐筆 (size 單位: 張)。"""
+    sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+    from dynamic_credentials import add_surrogate_to_request, read_json_response
+    url = f"https://api.fugle.tw/marketdata/v1.0/stock/intraday/trades/{symbol}"
+    req = urllib.request.Request(url)
+    add_surrogate_to_request(req, "custom.fugle", allowed_hosts=["api.fugle.tw"])
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler(), _NoRedirect())
+    with opener.open(req, timeout=15) as r:
+        data = read_json_response(r)
+    trades = data.get("data") if isinstance(data, dict) else None
+    return trades if isinstance(trades, list) else []
+
+def fugle_confirm_hits(hits):
+    """只確認候選股: 查最近逐筆有無單筆 >=300 張。回傳 fugle_status。
+    額度保護: 每輪最多 20 檔、間隔 1.1 秒; 401/429 立即停止本輪 Fugle。
+    Fugle 失敗不影響 MIS 主監控, 未確認的 hit fugle_confirmed=None。"""
+    status = {"attempted": 0, "succeeded": 0, "failed": 0,
+              "skipped_over_cap": 0, "stopped_reason": None,
+              "note": "Fugle trades 只回最近50筆，確認窗口有限"}
+    codes = []
+    for h in hits:
+        if h["code"] not in codes:
+            codes.append(h["code"])
+    results = {}
+    for i, code in enumerate(codes):
+        if status["stopped_reason"]:
+            results[code] = (None, None, None, None, "Fugle本輪已停止，未確認")
+            continue
+        if status["attempted"] >= FUGLE_MAX_PER_RUN:
+            status["skipped_over_cap"] += 1
+            results[code] = (None, None, None, None, "超過每輪確認上限，未確認")
+            continue
+        if i:
+            time.sleep(FUGLE_INTERVAL_SEC)
+        status["attempted"] += 1
+        try:
+            trades = fugle_trades(code)
+            status["succeeded"] += 1
+            if not trades:
+                results[code] = (None, None, None, None, "Fugle無逐筆資料，查不到")
+                continue
+            top = max(trades, key=lambda t: t.get("size") or 0)
+            max_lots = top.get("size") or 0
+            ts = top.get("time")
+            max_time = (datetime.fromtimestamp(ts / 1e6, timezone(timedelta(hours=8)))
+                        .strftime("%H:%M:%S") if isinstance(ts, (int, float)) else None)
+            results[code] = (max_lots >= THRESHOLD_LOTS, max_lots, max_time,
+                             top.get("price"),
+                             f"最近{len(trades)}筆最大單筆{max_lots}張")
+        except urllib.error.HTTPError as e:
+            status["failed"] += 1
+            if e.code in (401, 403, 429):
+                status["stopped_reason"] = f"http_{e.code}"
+            results[code] = (None, None, None, None, f"Fugle查詢失敗 HTTP {e.code}，未確認")
+        except Exception as e:
+            status["failed"] += 1
+            results[code] = (None, None, None, None, f"Fugle查詢失敗({type(e).__name__})，未確認")
+    for h in hits:
+        conf, max_lots, max_time, max_price, note = results.get(
+            h["code"], (None, None, None, None, "未確認"))
+        h["fugle_confirmed"] = conf
+        h["fugle_max_lots"] = max_lots
+        h["fugle_max_time"] = max_time
+        h["fugle_max_price"] = max_price
+        h["fugle_note"] = note
+    return status
 
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
@@ -130,7 +184,6 @@ def main(argv=None):
     hits = []
     new_prev = dict(prev)
     new_prev_source = dict(prev_source)
-    api_key = os.environ.get("FUGLE_API_KEY", "").strip()
     checked = 0
     source_counts = {"mis": 0, "yahoo": 0}
 
@@ -195,15 +248,24 @@ def main(argv=None):
                 "source": source,
                 "is_close_auction": is_close_auction,
                 "fugle_confirmed": None,
+                "fugle_max_lots": None,
+                "fugle_max_time": None,
+                "fugle_max_price": None,
+                "fugle_note": "未確認",
             }
-            if api_key:
-                item["fugle_confirmed"] = fugle_confirm(api_key, code)
             if key not in seen:
                 hits.append(item)
                 seen.add(key)
 
+    # Fugle 逐筆確認只打候選股 (hits)，失敗不影響 MIS 結果
+    fugle_status = fugle_confirm_hits(hits) if hits else {
+        "attempted": 0, "succeeded": 0, "failed": 0,
+        "skipped_over_cap": 0, "stopped_reason": None,
+        "note": "本輪無候選股，未呼叫 Fugle"}
+
     result = {
         "checked_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "fugle_status": fugle_status,
         "universe_count": len(WATCHLIST),
         "checked_count": checked,
         "missing_count": len(WATCHLIST) - checked,
