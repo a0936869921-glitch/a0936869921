@@ -674,14 +674,22 @@ async function renderIndicators(forceLive) {
       ? rows.map((r) => `<tr class="clickable ${view.rowClass ? view.rowClass(r) : ""}" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析">${view.row(r)}</tr>`).join("")
       : `<tr><td colspan="${view.head.length}">沒有符合搜尋的股票。</td></tr>`;
     const removedRows = ((data.removed || {})[view.key]) || null;
-    document.getElementById("ind-removed").innerHTML = removedRows === null
+    const dup = data.removed_duplicates || null;
+    const dupSummary = dup
+      ? `<div class="notes"><p>移出重複核對：當日跨類別重複 ${dup.same_day.length} 檔` +
+        (dup.same_day.length ? `（${dup.same_day.map((x) => `${esc(x.code)} ${esc(x.name)} ${x.count} 次：${x.category_labels.map(esc).join("＋")}`).join("；")}）` : "") +
+        `｜近 ${dup.retention_days} 天累計移出 ≥2 次 ${dup.cumulative_30d.length} 檔` +
+        (dup.cumulative_30d.length ? `（${dup.cumulative_30d.map((x) => `${esc(x.code)} ${esc(x.name)} ${x.count} 次`).join("；")}）` : "") +
+        `（目前移出紀錄 ${dup.records_days} 天）</p></div>`
+      : "";
+    document.getElementById("ind-removed").innerHTML = dupSummary + (removedRows === null
       ? `<div class="notes"><p>${view.title}：此日期為首份紀錄，無移出紀錄。</p></div>`
       : `<h3 style="margin:16px 0 8px">${view.title} 今日移出（${removedRows.length} 檔${data.compared_to ? `，與 ${esc(data.compared_to)} 名單比對` : ""}）</h3>` +
         (removedRows.length
           ? `<div class="wrap"><table><thead><tr><th>代號／名稱</th><th>市場</th><th>收盤</th><th>移出原因（出處說明）</th></tr></thead><tbody>` +
             removedRows.map((r) => `<tr class="clickable" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析"><td>${esc(r.code)} ${esc(r.name)}</td><td>${marketName(r.market)}</td><td>${r.close === null || r.close === undefined ? "—" : fmt(r.close)}</td><td style="white-space:normal;text-align:left">${esc(r.reason)}</td></tr>`).join("") +
             `</tbody></table></div>`
-          : `<div class="notes"><p>今日無移出。</p></div>`);
+          : `<div class="notes"><p>今日無移出。</p></div>`));
     const d = data.definitions || {};
     document.getElementById("ind-notes").innerHTML =
       `<p>點任一檔股票，直接跳到個股查詢並顯示技術分析。名單每個交易日收盤後自動更新，歷史名單保留 30 天，可用上方「名單日期」隨時查察；歷史名單顯示該日收盤價，不混入今日即時價。</p>` +
@@ -1373,11 +1381,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-14.8"></script>
+<script src="/kchart.js?v=2026-12-14.9"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-14.8";
+const APP_VERSION = "2026-12-14.9";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;

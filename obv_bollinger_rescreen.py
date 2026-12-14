@@ -206,6 +206,60 @@ def diff_lists(prev, payload_lists, metrics, prev_as_of, as_of):
         removed[key] = rows
     return {"compared_to": prev_as_of, "as_of": as_of, "removed": removed, "added": added}
 
+CATEGORY_LABELS = {"obv_uptrend": "OBV", "bollinger_lower": "布林下", "bollinger_upper": "布林上"}
+
+def removed_duplicates(today_removed, as_of, prior_payloads):
+    """移出重複核對：當日跨類別重複 + 30 天累計重複移出（>=2 次）。
+
+    prior_payloads 為歷史/現有 payload 清單（各含 as_of 與 removed），
+    以 as_of 去重、只計 as_of 前 30 天內且早於今日者，再加今日移出。
+    """
+    def collect(removed):
+        by_code = {}
+        for key, rows in (removed or {}).items():
+            for r in rows or []:
+                e = by_code.setdefault(r["code"], {"code": r["code"], "name": r.get("name"),
+                                                   "categories": [], "reasons": {}})
+                if key not in e["categories"]:
+                    e["categories"].append(key)
+                e["reasons"][key] = r.get("reason")
+        return by_code
+    same_day = []
+    for e in collect(today_removed).values():
+        if len(e["categories"]) >= 2:
+            same_day.append({"code": e["code"], "name": e["name"],
+                             "count": len(e["categories"]),
+                             "categories": e["categories"],
+                             "category_labels": [CATEGORY_LABELS.get(c, c) for c in e["categories"]],
+                             "reasons": e["reasons"]})
+    same_day.sort(key=lambda x: (-x["count"], x["code"]))
+    # 跨日累計：今日 + 30 天內歷史 payload 的 removed
+    target = date.fromisoformat(as_of)
+    cutoff = target - timedelta(days=RETENTION_DAYS)
+    by_date = {}
+    for p in prior_payloads or []:
+        d = p.get("as_of")
+        if d and d < as_of and date.fromisoformat(d) >= cutoff and p.get("removed"):
+            by_date.setdefault(d, p["removed"])
+    records = {as_of: today_removed, **by_date}
+    agg = {}
+    for d in sorted(records):
+        for key, rows in (records[d] or {}).items():
+            for r in rows or []:
+                a = agg.setdefault(r["code"], {"code": r["code"], "name": r.get("name"),
+                                               "count": 0, "events": []})
+                a["count"] += 1
+                a["events"].append({"date": d, "category": key,
+                                    "category_label": CATEGORY_LABELS.get(key, key),
+                                    "reason": r.get("reason")})
+    cumulative = [a for a in agg.values() if a["count"] >= 2]
+    cumulative.sort(key=lambda x: (-x["count"], x["code"]))
+    return {"as_of": as_of, "retention_days": RETENTION_DAYS,
+            "records_days": len(records),
+            "records_from": min(records) if records else None,
+            "records_to": max(records) if records else None,
+            "same_day": same_day, "cumulative_30d": cumulative}
+
 def archive_and_prune(staging, new_as_of):
     """舊名單存歷史、清理 >30 天、更新 index。回傳歷史日期清單。"""
     hist_dir = os.path.join(staging, "indicators_history")
@@ -292,10 +346,13 @@ def main():
     payload["removed"] = diff["removed"]
     payload["added"] = diff["added"]
     payload["compared_to"] = prev_as_of
+    payload["removed_duplicates"] = removed_duplicates(
+        diff["removed"], target.isoformat(), candidates_prev)
     result = {"ok": True, "as_of": target.isoformat(), "counts": counts,
               "compared_to": prev_as_of,
               "removed_counts": {k: len(v) for k, v in diff["removed"].items()},
               "added_counts": {k: len(v) for k, v in diff["added"].items()},
+              "removed_duplicates": payload["removed_duplicates"],
               "scanned": scanned, "window": [str(days[0][0]), str(days[-1][0])],
               "candidates_dedup": len({r["code"] for r in obv_list + lower_list + upper_list})}
     if args.dry_run:
