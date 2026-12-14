@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 全市場盤中量能爆增監控 — 定時回報（--report）：今日累積量 >= 昨日量 3 倍且 OBV 正成長
-- 2026-12-14 起取消每 5 分鐘即時通知，改為開盤（09:05）與收盤前 10 分鐘（13:20）
+- 2026-12-14 起取消每 5 分鐘即時通知，改為開盤前 08:50 報前一交易日結果（--report-prev）與收盤前 10 分鐘（13:20）報當日
   各回報一次（--report 模式，輸出 volume_surge_report_latest.json）；
   OBV 正成長 = 最新 OBV > 20 日前、> OBV 20 日均線、> 5 日前，今日盤中估算。
   無 --report 的舊模式（>2 倍、同檔一天一次）保留供記錄，不再通知。
@@ -33,6 +33,7 @@ BASELINE_PATH = os.path.join(BASE_DIR, "volume_surge_baseline.json")
 STATE_PATH = os.path.join(BASE_DIR, "volume_surge_state.json")
 OUT_PATH = os.path.join(BASE_DIR, "volume_surge_latest.json")
 REPORT_OUT_PATH = os.path.join(BASE_DIR, "volume_surge_report_latest.json")
+REPORT_PREV_OUT_PATH = os.path.join(BASE_DIR, "volume_surge_report_prev_latest.json")
 REPORT_RATIO_THRESHOLD = 3.0  # 定時回報：今日總量 >= 昨日量 3 倍
 
 RATIO_THRESHOLD = 2.0
@@ -256,7 +257,7 @@ def fetch_official_daily(code, market, now):
     return [by_date[d] for d in sorted(by_date)] or None
 
 
-def obv_trend(code, market, today_iso, price, today_lots, now):
+def obv_trend(code, market, today_iso, price, today_lots, now, intraday=True):
     """OBV 正成長判定：最新 > 20日前、> OBV 20日均線、> 5日前。
     今日以盤中現價/累積量估算（標示 intraday_estimate）。"""
     candles = fetch_yahoo_daily(code, market)
@@ -266,6 +267,10 @@ def obv_trend(code, market, today_iso, price, today_lots, now):
         if official and (not candles or len(official) > len(candles)):
             candles, source = official, "official_daily"
     if not candles or len(candles) < 41 or price is None:
+        return {"obv_ok": None, "obv_source": source,
+                "obv_note": "日線資料不足，無法判定 OBV 趨勢"}
+    candles = [c for c in candles if c["date"] <= today_iso]
+    if len(candles) < 41:
         return {"obv_ok": None, "obv_source": source,
                 "obv_note": "日線資料不足，無法判定 OBV 趨勢"}
     if candles[-1]["date"] == today_iso:
@@ -282,12 +287,134 @@ def obv_trend(code, market, today_iso, price, today_lots, now):
     sma20 = sum(obv[last - 19:last + 1]) / 20
     ok = obv[last] > obv[last - 20] and obv[last] > sma20 and obv[last] > obv[last - 5]
     return {
-        "obv_ok": ok, "obv_source": source, "intraday_estimate": True,
+        "obv_ok": ok, "obv_source": source, "intraday_estimate": intraday,
         "obv_value": round(obv[last], 1), "obv_20d_ago": round(obv[last - 20], 1),
         "obv_5d_ago": round(obv[last - 5], 1), "obv_sma20": round(sma20, 1),
-        "obv_note": ("OBV 正成長（最新 > 20日前、> 20日均線、> 5日前；今日盤中估算）"
-                     if ok else "OBV 未呈正成長趨勢（今日盤中估算）"),
+        "obv_note": ("OBV 正成長（最新 > 20日前、> 20日均線、> 5日前"
+                     + ("；今日盤中估算）" if intraday else "；日線收盤計算）")
+                     if ok else "OBV 未呈正成長趨勢"
+                     + ("（今日盤中估算）" if intraday else "（日線收盤計算）")),
     }
+
+
+
+def fetch_market_day(date_iso):
+    """官方全市場單日收盤行情：上市 MI_INDEX、上櫃 afterTrading/otc。
+    回傳 {code: {name, market, lots, close}}；非交易日回傳空 dict。"""
+    y, m, d = date_iso.split("-")
+    out = {}
+    try:
+        url = ("https://www.twse.com.tw/exchangeReport/MI_INDEX"
+               f"?response=json&date={y}{m}{d}&type=ALLBUT0999")
+        data = json.loads(http_get(url, timeout=30))
+        for t in data.get("tables") or []:
+            fields = t.get("fields") or []
+            if "證券代號" in fields and "成交股數" in fields:
+                ci, ni = fields.index("證券代號"), fields.index("證券名稱")
+                vi, pi = fields.index("成交股數"), fields.index("收盤價")
+                for r in t.get("data") or []:
+                    code = str(r[ci]).strip()
+                    if not CODE_RE.match(code) or str(r[ni]).endswith("-DR"):
+                        continue
+                    shares, close = _num(r[vi]), _num(r[pi])
+                    if shares is None:
+                        continue
+                    out[code] = {"name": str(r[ni]).strip(), "market": "TWSE",
+                                 "lots": round(shares / 1000, 1), "close": close}
+    except Exception as e:
+        print(f"MI_INDEX {date_iso} error: {e}", file=sys.stderr)
+    try:
+        url = ("https://www.tpex.org.tw/www/zh-tw/afterTrading/otc"
+               f"?date={y}/{m}/{d}&type=EW&response=json")
+        data = json.loads(http_get(url, timeout=30))
+        for t in data.get("tables") or []:
+            fields = [str(f).strip() for f in (t.get("fields") or [])]
+            if "代號" in fields and "成交股數" in fields:
+                ci, ni = fields.index("代號"), fields.index("名稱")
+                vi, pi = fields.index("成交股數"), fields.index("收盤")
+                for r in t.get("data") or []:
+                    code = str(r[ci]).strip()
+                    if not CODE_RE.match(code) or code in out or str(r[ni]).endswith("-DR"):
+                        continue
+                    shares, close = _num(r[vi]), _num(r[pi])
+                    if shares is None:
+                        continue
+                    out[code] = {"name": str(r[ni]).strip(), "market": "TPEx",
+                                 "lots": round(shares / 1000, 1), "close": close}
+    except Exception as e:
+        print(f"TPEx otc {date_iso} error: {e}", file=sys.stderr)
+    return out
+
+
+def run_report_prev(now):
+    """08:50 前一交易日回報：前日總量 >= 再前日 3 倍且 OBV 正成長（收盤計算）。"""
+    today_iso = now.strftime("%Y-%m-%d")
+    baseline, _ = load_baseline(today_iso)
+    report_date = baseline.get("baseline_date")
+    stocks = baseline["stocks"]
+    # 再前一交易日：由 report_date 往前找第一個有全市場資料的日子
+    from datetime import date as _date
+    base_date, base = None, {}
+    cursor = _date.fromisoformat(report_date)
+    for _ in range(10):
+        cursor -= timedelta(days=1)
+        if cursor.weekday() >= 5:
+            continue
+        base = fetch_market_day(cursor.isoformat())
+        if len(base) > 500:
+            base_date = cursor.isoformat()
+            break
+    hits = []
+    for code, info in stocks.items():
+        b = base.get(code)
+        if not b:
+            continue
+        report_lots, base_lots = info["prev_lots"], b["lots"]
+        if base_lots < MIN_PREV_LOTS or report_lots < MIN_TODAY_LOTS:
+            continue
+        ratio = report_lots / base_lots if base_lots else 0
+        if ratio < REPORT_RATIO_THRESHOLD:
+            continue
+        price = _num(info.get("prev_close"))
+        change_pct = (round((price - b["close"]) / b["close"] * 100, 2)
+                      if price and b.get("close") else None)
+        hits.append({
+            "code": code, "name": info["name"], "market": info["market"],
+            "time": report_date, "price": price, "change_pct": change_pct,
+            "today_lots": report_lots, "prev_lots": base_lots,
+            "ratio": round(ratio, 2), "source": "official_daily",
+        })
+    hits.sort(key=lambda h: h["ratio"], reverse=True)
+    from concurrent.futures import ThreadPoolExecutor
+    def _obv(h):
+        return obv_trend(h["code"], h["market"], report_date,
+                         h["price"], h["today_lots"], now, intraday=False)
+    if hits:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for h, o in zip(hits, pool.map(_obv, hits)):
+                h.update(o)
+    result = {
+        "mode": "report_prev",
+        "checked_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "report_date": report_date,
+        "baseline_date": base_date,
+        "universe_count": len(stocks),
+        "checked_count": len(base),
+        "missing_count": len(stocks) - len(base),
+        "thresholds": {
+            "ratio_gte": REPORT_RATIO_THRESHOLD,
+            "min_prev_lots": MIN_PREV_LOTS,
+            "min_today_lots": MIN_TODAY_LOTS,
+            "obv": "最新OBV > 20日前 且 > OBV 20日均線 且 > 5日前（日線收盤計算）",
+        },
+        "candidates_3x": hits,
+        "hits": [h for h in hits if h.get("obv_ok")],
+        "note": f"前一交易日（{report_date}）回報：總量 >= 再前一交易日（{base_date}）3 倍（再前日量>=200張、前日量>=500張）且 OBV 正成長才列入 hits；價格為前日收盤，OBV 以日線收盤計算。非投資建議。",
+    }
+    with open(REPORT_PREV_OUT_PATH, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return result
 
 
 def main(argv=None):
@@ -302,6 +429,8 @@ def main(argv=None):
             test_limit = int(a.split("=", 1)[1])
 
     now = datetime.now(TW_TZ)
+    if "--report-prev" in argv:
+        return run_report_prev(now)
     today_iso = now.strftime("%Y-%m-%d")
 
     baseline, refreshed = load_baseline(today_iso)

@@ -19,23 +19,35 @@
   body { font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
          margin: 0; line-height: 1.5; font-size: 16px;
          padding: calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
-                  calc(24px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+                  calc(92px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
          -webkit-tap-highlight-color: transparent; }
   button { touch-action: manipulation; }
   button:active { filter: brightness(.92); }
   h1 { font-size: 1.3rem; margin: 0 0 4px; }
   .meta { color: #888; font-size: .9rem; margin-bottom: 12px; }
   .summary { font-weight: 600; margin-bottom: 12px; }
-  .tabs { display: flex; flex-wrap: nowrap; gap: 8px; margin-bottom: 12px;
-          position: sticky; top: env(safe-area-inset-top); z-index: 40;
-          overflow-x: auto; -webkit-overflow-scrolling: touch;
-          scrollbar-width: none; padding: 8px 2px; background: Canvas; }
-  .tabs::-webkit-scrollbar { display: none; }
-  .tabs button { font: inherit; font-size: 16px; min-height: 44px; flex: 0 0 auto;
-                 padding: 9px 16px; border-radius: 999px;
-                 border: 1px solid rgba(128,128,128,.5); background: transparent;
-                 color: inherit; cursor: pointer; }
-  .tabs button.active { background: #e65100; border-color: #e65100; color: #fff; font-weight: 700; }
+  /* 底部固定分頁列（2026-12-14 改版，像原生 App 點選切換） */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
+          display: grid; grid-template-columns: repeat(8, 1fr);
+          background: rgba(13,20,32,.97); border-top: 1px solid rgba(255,255,255,.14);
+          padding: 4px calc(2px + env(safe-area-inset-right))
+                   calc(4px + env(safe-area-inset-bottom))
+                   calc(2px + env(safe-area-inset-left));
+          box-shadow: 0 -4px 18px rgba(0,0,0,.25);
+          transition: transform .18s ease; }
+  body.kb-open .tabs { transform: translateY(110%); }
+  .tabs button { font: inherit; display: flex; flex-direction: column;
+                 align-items: center; justify-content: center; gap: 2px;
+                 min-height: 56px; min-width: 0; padding: 5px 1px 3px;
+                 border: 0; border-radius: 12px; background: transparent;
+                 color: #9fb0c3; cursor: pointer; position: relative; }
+  .tabs button svg { width: 23px; height: 23px; flex: 0 0 auto; }
+  .tabs button span { font-size: 12px; line-height: 1.15; white-space: nowrap; }
+  .tabs button.active { color: #ff8a3d; font-weight: 700; }
+  .tabs button.active::before { content: ""; position: absolute; top: -5px;
+                 left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px;
+                 background: #e65100; }
+  .tabs button:active { background: rgba(255,255,255,.1); }
   .search { width: 100%; max-width: 420px; font: inherit; font-size: 16px; min-height: 48px; padding: 10px 12px;
             border-radius: 8px; border: 1px solid rgba(128,128,128,.5);
             background: transparent; color: inherit; margin-bottom: 12px; }
@@ -218,7 +230,7 @@
   .watch-price,.watch-vol{text-align:right;font-size:1.12rem;font-weight:700}.watch-vol{color:#ffd60a}
   .watch-chg{text-align:right;font-weight:700}.watch-chg small{display:block;font-size:.85rem}
   .w-up{color:#ff5252}.w-down{color:#2ee66b}.w-flat{color:#e8edf5}
-  #watch-pencil{position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));z-index:60;width:64px;height:64px;border-radius:50%;border:0;background:#3d8fa3;color:#fff;font-size:30px;box-shadow:0 6px 20px rgba(0,0,0,.35);cursor:pointer}
+  #watch-pencil{position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom));z-index:60;width:64px;height:64px;border-radius:50%;border:0;background:#3d8fa3;color:#fff;font-size:30px;box-shadow:0 6px 20px rgba(0,0,0,.35);cursor:pointer}
   .watch-edit{position:fixed;inset:0;z-index:80;background:#0b1220;color:#e8edf5;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(92px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
   .we-top{display:flex;align-items:center;justify-content:space-between;min-height:52px}
   .we-top h2{font-size:1.25rem;margin:0}.we-top button{font:inherit;font-size:17px;min-height:44px;min-width:64px;border:0;background:transparent;color:#c7d2e0;cursor:pointer}
@@ -301,15 +313,15 @@
 </div>
 <div class="alert-banner" id="alert-banner" hidden></div>
 
-<nav class="tabs" id="tabs">
-  <button type="button" data-tab="large" class="active">大單監控</button>
-  <button type="button" data-tab="watch">自選</button>
-  <button type="button" data-tab="obv">OBV 上升（122）</button>
-  <button type="button" data-tab="lower">布林下緣（76）</button>
-  <button type="button" data-tab="upper">布林上緣（28）</button>
-  <button type="button" data-tab="list">個股列表</button>
-  <button type="button" data-tab="lookup">個股查詢</button>
-  <button type="button" data-tab="alerts">提醒</button>
+<nav class="tabs" id="tabs" aria-label="主要分頁">
+  <button type="button" data-tab="large" class="active" aria-label="大單監控" title="大單監控"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><span>大單</span></button>
+  <button type="button" data-tab="watch" aria-label="自選" title="自選"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.7l-5.4 2.9 1.1-6L3.2 9.4l6.1-.8z"/></svg><span>自選</span></button>
+  <button type="button" data-tab="obv" aria-label="OBV 上升（122）" title="OBV 上升（122）"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>OBV</span></button>
+  <button type="button" data-tab="lower" aria-label="布林下緣（76）" title="布林下緣（76）"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 5c5 0 5 14 8 14s3-14 8-14M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>布林下</span></button>
+  <button type="button" data-tab="upper" aria-label="布林上緣（28）" title="布林上緣（28）"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 19c5 0 5-14 8-14s3 14 8 14M4 5h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>布林上</span></button>
+  <button type="button" data-tab="list" aria-label="個股列表" title="個股列表"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="4.5" cy="18" r="1.6"/></svg><span>列表</span></button>
+  <button type="button" data-tab="lookup" aria-label="個股查詢" title="個股查詢"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>查詢</span></button>
+  <button type="button" data-tab="alerts" aria-label="提醒" title="提醒"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 5-2 6-2 6h16s-2-1-2-6a6 6 0 0 0-6-6ZM10 19a2.2 2.2 0 0 0 4 0"/></svg><span>提醒</span></button>
 </nav>
 <input class="search" id="search" type="search" placeholder="搜尋代號或名稱（例：2330、台積電）"
        autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" hidden>
@@ -924,6 +936,16 @@ function activateTab(tab, focusLookup) {
     }
   }
 }
+/* 鍵盤開啟時收起底部列，避免浮在鍵盤上方遮內容 */
+document.addEventListener("focusin", (e) => {
+  if (e.target.matches("input, textarea, select")) document.body.classList.add("kb-open");
+});
+document.addEventListener("focusout", () => {
+  setTimeout(() => {
+    const ae = document.activeElement;
+    if (!ae || !ae.matches("input, textarea, select")) document.body.classList.remove("kb-open");
+  }, 60);
+});
 document.getElementById("tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-tab]");
   if (!btn) return;
@@ -1291,11 +1313,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-14.4"></script>
+<script src="/kchart.js?v=2026-12-14.5"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-14.4";
+const APP_VERSION = "2026-12-14.5";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
