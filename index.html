@@ -705,6 +705,7 @@ let pendingTechScroll = false;
 let quoteData = null;
 let returnTab = "list";
 let returnScrollY = 0;
+let returnHistoryDate = "";
 function scrollToTechnical() {
   const el = document.getElementById("lookup-result");
   if (!el) return;
@@ -862,7 +863,7 @@ function showStockError(code, e) {
     <div class="tech-title">個股資訊</div>
     <p class="error">載入失敗：${esc(e && e.message ? e.message : String(e))}</p>
     <button type="button" id="stock-retry">重試</button>
-    <button type="button" id="si-back">‹ 返回列表</button></div>`;
+    <button type="button" id="si-back">‹ 返回原本位置</button></div>`;
   const btn = document.getElementById("stock-retry");
   if (btn) btn.addEventListener("click", () => startLookup(code, code, false));
 }
@@ -1006,12 +1007,13 @@ document.getElementById("tabs").addEventListener("click", (e) => {
 function openStockTechnical(code, name) {
   returnTab = currentTab;
   returnScrollY = window.scrollY;
+  returnHistoryDate = indHistoryDate;
   activateTab("lookup", false);
   lookupInput.value = name ? `${code} ${name}` : code;
   lookupClear.hidden = false;
   startLookup(code, lookupInput.value, true);
 }
-for (const tbodyId of ["rows", "ind-list-rows"]) {
+for (const tbodyId of ["rows", "ind-list-rows", "ind-removed"]) {
   document.getElementById(tbodyId).addEventListener("click", (e) => {
     const tr = e.target.closest("tr[data-code]");
     if (!tr) return;
@@ -1088,13 +1090,20 @@ document.getElementById("stock-list").addEventListener("click", (e) => {
   if (!btn) return;
   openStockTechnical(btn.dataset.code, btn.dataset.name);
 });
-/* 返回列表：回到個股列表並還原離開時的捲動位置，不跳亂 */
+/* 返回：回到進入詳情前的分頁（含 OBV/布林/大單/自選/列表/查詢/提醒）、
+   歷史日期選擇與捲動位置，不跳到查詢或列表、不捲到頂 */
 document.getElementById("lookup-result").addEventListener("click", (e) => {
   if (!e.target.closest("#si-back")) return;
-  const backTab = ["list", "watch"].includes(returnTab) ? returnTab : "list";
-  const y = backTab === returnTab ? returnScrollY : 0;
+  const validTabs = ["large", "watch", "obv", "lower", "upper", "list", "lookup", "alerts"];
+  const backTab = validTabs.includes(returnTab) ? returnTab : "list";
+  const y = returnScrollY;
+  indHistoryDate = returnHistoryDate;
+  const dateSel = document.getElementById("ind-date-select");
+  if (dateSel) dateSel.value = indHistoryDate;
   activateTab(backTab, false);
   requestAnimationFrame(() => window.scrollTo(0, y));
+  /* 指標分頁會非同步重繪，稍後再校正一次，避免高度變化把位置沖掉 */
+  setTimeout(() => { if (currentTab === backTab) window.scrollTo(0, y); }, 350);
 });
 let searchComposing = false;
 const searchInput = document.getElementById("search");
@@ -1364,11 +1373,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-14.7"></script>
+<script src="/kchart.js?v=2026-12-14.8"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-14.7";
+const APP_VERSION = "2026-12-14.8";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
