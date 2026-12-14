@@ -39,9 +39,13 @@ function monthList(n) {
   return out;
 }
 async function fetchJson(url) {
-  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return resp.json();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return await resp.json();
+  } finally { clearTimeout(timer); }
 }
 async function fetchTwseMonth(code, y, m) {
   const d = await fetchJson(
@@ -181,7 +185,9 @@ module.exports = async (req, res) => {
 
     if (isMinute) {
       const cfg = MINUTE[period];
-      const got = await fetchYahoo(code, cfg.interval, cfg.range).catch(() => null);
+      const [got, quote] = await Promise.all([
+        fetchYahoo(code, cfg.interval, cfg.range).catch(() => null),
+        fetchMisQuote(code).catch(() => null)]);
       if (!got) {
         res.status(502).json({ error: `${code} ${cfg.label}線載入失敗（Yahoo 無資料），請稍後再試或改看日線。` });
         return;
@@ -191,25 +197,35 @@ module.exports = async (req, res) => {
       source = "yahoo";
       sourceLabel = `Yahoo Finance ${cfg.label}線（可能延遲）`;
       estimated = intraday;
-      const quote = await fetchMisQuote(code).catch(() => null);
       if (quote) name = quote.name;
     } else {
-      let got = await fetchOfficialDaily(code).catch(() => null);
-      source = "official";
-      sourceLabel = "證交所／櫃買官方歷史日資料";
-      if (!got) {
-        got = await fetchYahoo(code, "1d", "2y").catch(() => null);
-        source = "yahoo";
-        sourceLabel = "Yahoo Finance 日K（備援）";
+      /* 日線基準跨 d/w/m 共用快取（10分鐘），切週期不用重抓18個月官方資料；
+         盤中即時報價與官方歷史平行抓，縮短點開等待 */
+      const baseKey = code + ":dailybase";
+      const baseHit = cache.get(baseKey);
+      const quotePromise = fetchMisQuote(code).catch(() => null);
+      let got, baseSource;
+      if (baseHit && Date.now() - baseHit.at < 10 * 60 * 1000) {
+        got = baseHit.got; baseSource = baseHit.source;
+      } else {
+        got = await fetchOfficialDaily(code).catch(() => null);
+        baseSource = "official";
+        if (!got) {
+          got = await fetchYahoo(code, "1d", "2y").catch(() => null);
+          baseSource = "yahoo";
+        }
+        if (got) cache.set(baseKey, { at: Date.now(), got, source: baseSource });
       }
+      source = baseSource;
+      sourceLabel = baseSource === "official" ? "證交所／櫃買官方歷史日資料" : "Yahoo Finance 日K（備援）";
       if (!got) {
         res.status(404).json({ error: `找不到 ${code} 的歷史資料，請確認代號。` });
         return;
       }
       market = got.market;
-      const byDate = new Map(got.candles.map((c) => [c.date, c]));
+      const byDate = new Map(got.candles.map((c) => [c.date, { ...c }]));
       candles = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-      const quote = await fetchMisQuote(code).catch(() => null);
+      const quote = await quotePromise;
       if (quote) {
         name = quote.name;
         const lastDate = candles[candles.length - 1].date;

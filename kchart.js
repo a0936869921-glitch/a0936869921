@@ -55,7 +55,7 @@ async function loadKline(code,period,force){
   if(!force&&kCache[key]){applyKline(kCache[key]);return;}
   kLoading=true;kError="";
   try{
-    const r=await fetch("/api/kline?code="+encodeURIComponent(code)+"&period="+encodeURIComponent(period));
+    const r=await fetchWithTimeout("/api/kline?code="+encodeURIComponent(code)+"&period="+encodeURIComponent(period),20000);
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(d.error||"HTTP "+r.status);
     kCache[key]=d;kFetchedAt=Date.now();
@@ -231,7 +231,7 @@ function renderStockInfo(){
         ${ohlc("高","high")}${ohlc("收","close")}
         <button type="button" class="k-icon-btn" id="k-full" aria-label="全螢幕">⛶</button>
       </div>
-      ${kError?`<div class="si-meta error">${esc(kError)}</div>`:
+      ${kError?`<div class="si-meta error">K線載入失敗：${esc(kError)} <button type="button" id="k-retry">重試</button></div>`:
         kCandles.length?`<div id="k-chart-wrap">${panelsHtml}</div>
         <div class="k-controls">
           <span>顯示</span>${[60,120,0].map(v=>`<button type="button" data-kview="${v}" class="${kView===(v||100000)?"active":""}">${v||"全部"}</button>`).join("")}
@@ -256,6 +256,8 @@ function bindStockInfoEvents(){
     renderStockInfo();
     if(!cached)loadKline(lookupCode,kPeriod,false);
   });
+  const kretry=document.getElementById("k-retry");
+  if(kretry)kretry.addEventListener("click",()=>{kError="";renderStockInfo();loadKline(lookupCode,kPeriod,true);});
   const gear=document.getElementById("k-gear");
   if(gear)gear.addEventListener("click",openIndSettings);
   const full=document.getElementById("k-full");

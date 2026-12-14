@@ -667,7 +667,7 @@ async function loadTechnical(code) {
   const box = document.getElementById("lookup-technical");
   if (!quoteData) box.innerHTML = `<div class="tech-card" style="min-height:200px"><div class="tech-title">技術分析</div><div class="tech-meta">載入日線判讀中…</div></div>`;
   try {
-    const r = await fetch("/api/technical?code=" + encodeURIComponent(code));
+    const r = await fetchWithTimeout("/api/technical?code=" + encodeURIComponent(code), 20000);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
     if (lookupCode !== code) return; // 已切換到別檔
@@ -691,7 +691,7 @@ async function loadTechnical(code) {
         <div class="tech-meta" style="margin-top:10px">${esc(d.disclaimer)}</div>
       </div>`;
     });
-    renderStockInfo();
+    try { renderStockInfo(); } catch (e) { if (!quoteData) showStockError(code, e); }
     if (pendingTechScroll) { pendingTechScroll = false; scrollToTechnical(); }
   } catch (e) {
     if (lookupCode !== code) return;
@@ -763,13 +763,55 @@ function refreshLookupInputUI() {
   lookupClear.hidden = !lookupInput.value;
   renderSuggestions();
 }
+/* 個股即時報價載入（2026-12-14 修復：拆 kchart.js 時此函式遺失，
+   點個股會拋 ReferenceError 整頁空白，現補回並加逾時/錯誤重試） */
+async function fetchWithTimeout(url, ms) {
+  const ctrl = ("AbortController" in window) ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), ms || 15000) : null;
+  try {
+    return await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new Error("載入逾時，請檢查網路後重試");
+    throw e;
+  } finally { if (timer) clearTimeout(timer); }
+}
+async function loadLookup(code) {
+  try {
+    const r = await fetchWithTimeout("/api/lookup?code=" + encodeURIComponent(code), 15000);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+    if (lookupCode !== code) return;
+    quoteData = d;
+    const q = d.quote || {};
+    document.getElementById("lookup-summary").textContent =
+      `${q.code || code} ${q.name || ""}｜${d.marketStatus || ""}｜${q.date || ""} ${q.time || ""}｜每 30 秒自動更新`;
+    try { renderStockInfo(); } catch (e) { showStockError(code, e); }
+  } catch (e) {
+    if (lookupCode !== code) return;
+    if (!quoteData) showStockError(code, e);
+    else document.getElementById("lookup-summary").innerHTML =
+      `<span class="error">報價更新失敗：${esc(e.message)}（顯示上次資料）</span>`;
+  }
+}
+function showStockError(code, e) {
+  const box = document.getElementById("lookup-result");
+  box.innerHTML = `<div class="tech-card" style="min-height:200px">
+    <div class="tech-title">個股資訊</div>
+    <p class="error">載入失敗：${esc(e && e.message ? e.message : String(e))}</p>
+    <button type="button" id="stock-retry">重試</button>
+    <button type="button" id="si-back">‹ 返回列表</button></div>`;
+  const btn = document.getElementById("stock-retry");
+  if (btn) btn.addEventListener("click", () => startLookup(code, code, false));
+}
 function startLookup(code, label, scrollToTech) {
   if (lookupCode !== code) { quoteData = null; techData = null; kCache = {}; kCandles = []; kMeta = null; kCross = null; kEnd = null; }
   lookupCode = code;
   pendingTechScroll = !!scrollToTech;
   hideSuggestions();
   document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
-  loadLookup(code);
+  document.getElementById("lookup-result").innerHTML =
+    `<div class="tech-card" style="min-height:200px"><div class="tech-title">個股資訊</div><div class="tech-meta">載入 ${esc(label || code)} 報價與K線中…</div></div>`;
+  loadLookup(code).catch(() => {});
   loadTechnical(code); /* 同步先顯示技術分析載入狀態 */
   /* 點下去就平滑定位到技術分析區，不用自己往下滑找 */
   if (scrollToTech) scrollToTechnical();
@@ -1249,11 +1291,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js"></script>
+<script src="/kchart.js?v=2026-12-14.2"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-14.1";
+const APP_VERSION = "2026-12-14.2";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
