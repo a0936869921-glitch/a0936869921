@@ -9,7 +9,7 @@ const THRESHOLD_LOTS = 300;
 const stockIndex = require("../stocks.json");
 const NAME_BY_CODE = new Map((stockIndex.stocks || []).map(([code, name]) => [code, name]));
 
-// 與 large_order_scan.py 相同的 55 檔監控清單（tse=上市、otc=上櫃）
+// 與 large_order_scan.py 相同的 44 檔監控清單（已排除 ETF）（tse=上市、otc=上櫃）
 const WATCHLIST = [
   // 權值 / AI / 半導體 / 傳產金融
   ["tse", "2330"], ["tse", "2317"], ["tse", "2454"], ["tse", "2308"],
@@ -21,10 +21,6 @@ const WATCHLIST = [
   ["tse", "1301"], ["tse", "1303"], ["tse", "2002"], ["tse", "1101"],
   ["tse", "1326"], ["tse", "2412"], ["tse", "2881"], ["tse", "2882"],
   ["tse", "2886"], ["tse", "2891"], ["tse", "2892"], ["tse", "2883"],
-  // ETF / 正反向
-  ["tse", "0050"], ["tse", "0056"], ["tse", "00878"], ["tse", "00919"],
-  ["tse", "00631L"], ["tse", "00632R"], ["tse", "00685L"], ["tse", "00940"],
-  ["tse", "00929"], ["tse", "00981A"], ["tse", "00406A"],
   // 上櫃熱門
   ["otc", "8299"], ["tse", "6446"], ["tse", "6515"], ["otc", "6223"],
   ["otc", "5274"], ["otc", "3081"], ["tse", "6805"], ["otc", "3491"],
@@ -32,7 +28,7 @@ const WATCHLIST = [
 
 
 const CACHE_MS = 25000; // 伺服器端快取至少 25 秒，保護證交所/Yahoo 額度
-const YAHOO_MAX_REQUESTS = 55; // 每請求 Yahoo 上限
+const YAHOO_MAX_REQUESTS = 44; // 每請求 Yahoo 上限
 const YAHOO_CONCURRENCY = 4;
 let cachedPayload = null;
 let cachedAt = 0;

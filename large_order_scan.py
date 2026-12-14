@@ -25,7 +25,7 @@ OUT_PATH = os.path.join(os.path.dirname(__file__), "large_order_latest.json")
 THRESHOLD_LOTS = 300  # 張
 THRESHOLD_SHARES = 300_000  # 股
 
-# 先鎖定最常出現 300 張以上單筆的標的 + ETF，避免一次掃 1700 檔超過 MIS 上限。
+# 44 檔個股（2026-12-14 使用者要求排除所有 ETF，原 55 檔移除 11 檔 ETF）。
 # 之後有 Fugle 金鑰時，改用 Fugle /intraday/tickers 一次拿全市場。
 WATCHLIST = [
     # 權值 / AI / 半導體
@@ -38,10 +38,6 @@ WATCHLIST = [
     ("tse", "1301"), ("tse", "1303"), ("tse", "2002"), ("tse", "1101"),
     ("tse", "1326"), ("tse", "2412"), ("tse", "2881"), ("tse", "2882"),
     ("tse", "2886"), ("tse", "2891"), ("tse", "2892"), ("tse", "2883"),
-    # ETF / 正反向
-    ("tse", "0050"), ("tse", "0056"), ("tse", "00878"), ("tse", "00919"),
-    ("tse", "00631L"), ("tse", "00632R"), ("tse", "00685L"), ("tse", "00940"),
-    ("tse", "00929"), ("tse", "00981A"), ("tse", "00406A"),
     # 上櫃熱門
     ("otc", "8299"), ("tse", "6446"), ("tse", "6515"), ("otc", "6223"),
     ("otc", "5274"), ("otc", "3081"), ("tse", "6805"), ("otc", "3491"),
@@ -119,7 +115,7 @@ def main(argv=None):
     by_code = {m.get("c", ""): m for m in msgs if m.get("c")}
     missing = [(ex, code) for ex, code in WATCHLIST if code not in by_code]
 
-    # MIS 缺漏才啟動 Yahoo 備援（55 檔全補，上限 55 次請求）
+    # MIS 缺漏才啟動 Yahoo 備援（44 檔全補，上限 44 次請求）
     fallback = {"used": False, "reason": None, "attempted": 0,
                 "succeeded": 0, "failed": 0, "skipped_over_cap": 0}
     yahoo_quotes = {}

@@ -293,7 +293,7 @@
 </head>
 <body>
 <h1>CK誌台股天書</h1>
-<div class="meta">台股大單監控（單筆 300 張以上）｜監控 55 檔權值／ETF／上櫃熱門股，每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
+<div class="meta">台股大單監控（單筆 300 張以上）｜監控 44 檔權值／上櫃熱門股（已排除 ETF），每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
 
 <div class="install-hint" id="install-hint" hidden>
   <span>想像 app 一樣打開？在 Safari 點「分享」→「加入主畫面」，之後從主畫面圖示打開就是全螢幕。</span>
@@ -1291,11 +1291,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-14.3"></script>
+<script src="/kchart.js?v=2026-12-14.4"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-14.3";
+const APP_VERSION = "2026-12-14.4";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;

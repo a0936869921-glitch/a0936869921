@@ -5,7 +5,7 @@
 
 ## 資料來源
 
-- 證交所 MIS 即時行情（免金鑰）：主要取樣來源，監控 55 檔權值／ETF／熱門股
+- 證交所 MIS 即時行情（免金鑰）：主要取樣來源，監控 44 檔權值／熱門股（2026-12-14 起排除所有 ETF）
 - Fugle 逐筆成交（選用）：有金鑰時用來確認是否真為單筆大單
 
 ## 使用方式
@@ -26,7 +26,7 @@ Fugle 金鑰在 https://developer.fugle.tw 的 API Key 頁面申請。
 
 - 取樣監控：每 5 分鐘抓一次當下最新一筆，兩次取樣之間的大單可能漏掉
 - 13:30 收盤集合競價已排除，不是單筆成交
-- 監控範圍是 55 檔清單，不是全市場
+- 監控範圍是 44 檔清單，不是全市場
 - 完整逐筆需要 Fugle WebSocket（Developer 方案以上）或券商看盤軟體
 
 ## 輸出
@@ -37,7 +37,7 @@ Fugle 金鑰在 https://developer.fugle.tw 的 API Key 頁面申請。
 ## 網頁版 app「CK誌台股天書」（Vercel）
 
 - `index.html`：單頁監控畫面（繁體中文、手機可看），每 30 秒自動更新，
-  顯示 55 檔報價表格，最新一筆 300 張以上的大單列會高亮。
+  顯示 44 檔報價表格，最新一筆 300 張以上的大單列會高亮。
 - `api/quotes.js`：Vercel serverless function，代理證交所 MIS 即時報價
   （避免瀏覽器 CORS），回傳 JSON。免金鑰、無套件依賴、無 build step。
 
@@ -151,11 +151,11 @@ RSI(14)、KD(9,3,3)、MACD(12,26,9)（含金叉死叉／超買超賣標示）、
 
 #### Yahoo 備援補齊與監控程式同步（2026-12-13）
 
-- `api/quotes.js`（55 檔大單）與 `api/live-indicators.js`（206 檔 OBV／布林即時）：
+- `api/quotes.js`（44 檔大單）與 `api/live-indicators.js`（206 檔 OBV／布林即時）：
   證交所 MIS 為主，MIS 缺漏或失敗時才用 Yahoo Finance chart API 備援補
   價格／累積量／昨收（免註冊、免金鑰），正常時完全不打 Yahoo。
   額度保護：伺服器端快取 25 秒（記憶體 + CDN `s-maxage=25`）、
-  每請求 Yahoo 上限（quotes 55 次、live-indicators 80 次）、4 路並行；
+  每請求 Yahoo 上限（quotes 44 次、live-indicators 80 次）、4 路並行；
   超過上限的計入 `fallback.skippedOverCap`。回應含每檔 `source`
   （`twse`／`yahoo`／`missing`）、`sourceCounts` 與 `fallback` 統計，
   頁面標示「備援」。
