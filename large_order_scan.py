@@ -28,6 +28,7 @@ OUT_PATH = os.path.join(os.path.dirname(__file__), "large_order_latest.json")
 THRESHOLD_LOTS = 300  # 張
 FUGLE_MAX_PER_RUN = 20  # 每輪最多確認檔數 (免費 60 次/分，節流保護額度)
 FUGLE_INTERVAL_SEC = 1.1
+BANK_CODES = {"2881","2882","2886","2891","2892","2883"}  # 銀行/金控股
 PRICE_CAP = 500  # 使用者2026-12-14: 大單通知只報股價<=500元並附價格漲跌，>500不通知(記錄suppressed)
 
 # 44 檔個股（2026-12-14 使用者要求排除所有 ETF，原 55 檔移除 11 檔 ETF）。
@@ -322,7 +323,10 @@ def main(argv=None):
         if h.get("change_pct") is None and p and _to_price(h.get("prev_close")):
             h["change_pct"] = round((p - float(h["prev_close"]))
                                     / float(h["prev_close"]) * 100, 2)
-        if p is None:
+        if h["code"] in BANK_CODES and not (h.get("fugle_max_lots") or 0) > 1000:
+            h["suppressed_reason"] = "銀行/金控股預設排除，Fugle未確認單筆>1000張，不通知"
+            suppressed.append(h)
+        elif p is None:
             h["suppressed_reason"] = "價格未知且補不到，不通知"
             suppressed.append(h)
         elif p > PRICE_CAP:
