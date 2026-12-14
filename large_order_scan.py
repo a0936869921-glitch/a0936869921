@@ -28,6 +28,7 @@ OUT_PATH = os.path.join(os.path.dirname(__file__), "large_order_latest.json")
 THRESHOLD_LOTS = 300  # 張
 FUGLE_MAX_PER_RUN = 20  # 每輪最多確認檔數 (免費 60 次/分，節流保護額度)
 FUGLE_INTERVAL_SEC = 1.1
+PRICE_CAP = 500  # 使用者2026-12-14: 大單通知只報股價<=500元並附價格漲跌，>500不通知(記錄suppressed)
 
 # 44 檔個股（2026-12-14 使用者要求排除所有 ETF，原 55 檔移除 11 檔 ETF）。
 # 之後有 Fugle 金鑰時，改用 Fugle /intraday/tickers 一次拿全市場。
@@ -97,6 +98,28 @@ def fugle_trades(symbol):
         data = read_json_response(r)
     trades = data.get("data") if isinstance(data, dict) else None
     return trades if isinstance(trades, list) else []
+
+def fugle_quote_price(symbol):
+    """價格未知時用 Fugle quote 補價（lastPrice/closePrice）。"""
+    sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+    from dynamic_credentials import add_surrogate_to_request, read_json_response
+    url = f"https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/{symbol}"
+    req = urllib.request.Request(url)
+    add_surrogate_to_request(req, "custom.fugle", allowed_hosts=["api.fugle.tw"])
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler(), _NoRedirect())
+    with opener.open(req, timeout=10) as r:
+        data = read_json_response(r)
+    return (data.get("lastPrice") or data.get("closePrice"),
+            data.get("changePercent"))
+
+
+def _to_price(v):
+    try:
+        p = float(v)
+        return p if p > 0 else None
+    except (TypeError, ValueError):
+        return None
+
 
 def fugle_confirm_hits(hits):
     """只確認候選股: 查最近逐筆有無單筆 >=300 張。回傳 fugle_status。
@@ -203,6 +226,7 @@ def main(argv=None):
             except Exception:
                 last_lots = 0
             last_price = m.get("z") or (m.get("trade") or {}).get("z")
+            prev_close = m.get("y")
         elif yq:
             source = "yahoo"
             name = ""
@@ -210,6 +234,7 @@ def main(argv=None):
             total_lots = yq["total_lots"]
             last_lots = None  # Yahoo 沒有最新一筆張數
             last_price = yq["price"]
+            prev_close = None
         else:
             continue
         checked += 1
@@ -241,6 +266,11 @@ def main(argv=None):
                 "code": code,
                 "name": name,
                 "price": last_price,
+                "prev_close": prev_close,
+                "change_pct": (round((float(last_price) - float(prev_close))
+                                      / float(prev_close) * 100, 2)
+                               if _to_price(last_price) and _to_price(prev_close)
+                               else None),
                 "last_lots": last_lots,
                 "total_lots": total_lots,
                 "delta_lots_5m": delta,
@@ -257,11 +287,49 @@ def main(argv=None):
                 hits.append(item)
                 seen.add(key)
 
-    # Fugle 逐筆確認只打候選股 (hits)，失敗不影響 MIS 結果
-    fugle_status = fugle_confirm_hits(hits) if hits else {
+    # 價格過濾（只報 <=200 元）：已知 >200 先抑制、不浪費 Fugle 確認額度；
+    # 價格未知者確認後用 fugle_max_price，仍未知用 Fugle quote 補價，
+    # 補不到不通知並記錄 suppressed。
+    suppressed = []
+    candidates = []
+    for h in hits:
+        p = _to_price(h.get("price"))
+        h["price_value"] = p
+        if p is not None and p > PRICE_CAP:
+            h["suppressed_reason"] = f"股價{p}>500元，不通知"
+            suppressed.append(h)
+        else:
+            candidates.append(h)
+    fugle_status = fugle_confirm_hits(candidates) if candidates else {
         "attempted": 0, "succeeded": 0, "failed": 0,
         "skipped_over_cap": 0, "stopped_reason": None,
         "note": "本輪無候選股，未呼叫 Fugle"}
+    hits = []
+    for h in candidates:
+        p = h["price_value"] or _to_price(h.get("fugle_max_price"))
+        if p is None and not fugle_status.get("stopped_reason"):
+            try:
+                qp, qchg = fugle_quote_price(h["code"])
+                p = _to_price(qp)
+                if qchg is not None:
+                    h["change_pct"] = qchg
+                fugle_status["attempted"] += 1
+                if p is not None:
+                    h["price"] = p
+            except Exception:
+                fugle_status["failed"] += 1
+        h["price_value"] = p
+        if h.get("change_pct") is None and p and _to_price(h.get("prev_close")):
+            h["change_pct"] = round((p - float(h["prev_close"]))
+                                    / float(h["prev_close"]) * 100, 2)
+        if p is None:
+            h["suppressed_reason"] = "價格未知且補不到，不通知"
+            suppressed.append(h)
+        elif p > PRICE_CAP:
+            h["suppressed_reason"] = f"股價{p}>500元，不通知"
+            suppressed.append(h)
+        else:
+            hits.append(h)
 
     result = {
         "checked_at": now.strftime("%Y-%m-%d %H:%M:%S"),
@@ -271,8 +339,10 @@ def main(argv=None):
         "missing_count": len(WATCHLIST) - checked,
         "source_counts": source_counts,
         "fallback": fallback,
+        "price_cap": PRICE_CAP,
         "hits": hits,
-        "note": "取樣監控：每 5 分鐘抓一次最新一筆，兩次取樣之間的大單可能漏掉。13:30 收盤集合競價已排除。source=yahoo 為備援資料，無最新一筆張數，只能看總量變化。",
+        "suppressed": suppressed,
+        "note": "取樣監控：每 5 分鐘抓一次最新一筆，兩次取樣之間的大單可能漏掉。13:30 收盤集合競價已排除。source=yahoo 為備援資料，無最新一筆張數，只能看總量變化。大單通知只報股價<=500元並附當下價格與漲跌幅，>500元或價格未知記錄於 suppressed 不通知。",
     }
     if force_yahoo_test:
         result["test_mode"] = "force_yahoo_dry_run_no_state_written"

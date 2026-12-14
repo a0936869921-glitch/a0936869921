@@ -10,3 +10,4 @@ volume_surge_state.json
 volume_surge_latest.json
 
 __pycache__/
+burst_latest.json
