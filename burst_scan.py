@@ -65,37 +65,59 @@ def http_get(url, timeout=10):
         return r.read().decode("utf-8")
 
 
-def fetch_mis_batch(batch):
-    """回傳 (msgArray or None, http_status or None)。失敗重試 1 次。"""
+def fetch_mis_batch(batch, attempts=3):
+    """回傳 (msgArray or None, http_status or None)。
+
+    2026-12-14 改善：舊版 8 並行 + timeout 5 秒，MIS 慢/502 時整批失敗
+    （11:20/11:40 全 25 批失敗、MIS 0 檔），而 volume_surge 用
+    5 並行 + timeout 15 秒 + 每批重試 3 次同時間 missing 0。
+    改為 timeout 12 秒、502/逾時退避重試（1s/2s），403/429 限流不重試。
+    """
     ex_ch = "|".join(f"{ex}_{code}.tw" for ex, code in batch)
     url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ex_ch}&json=1&delay=0"
-    try:
-        data = json.loads(http_get(url, timeout=5))
-        return data.get("msgArray", []), 200
-    except urllib.error.HTTPError as e:
-        return None, e.code  # 含 403/429 限流，不重試、不硬打
-    except Exception:
-        return None, None
+    last_status = None
+    for attempt in range(attempts):
+        try:
+            data = json.loads(http_get(url, timeout=12))
+            return data.get("msgArray", []), 200
+        except urllib.error.HTTPError as e:
+            last_status = e.code
+            if e.code in (403, 429):
+                return None, e.code  # 限流，不重試、不硬打
+        except Exception:
+            last_status = None
+        if attempt < attempts - 1:
+            time.sleep(1.0 * (attempt + 1))
+    return None, last_status
 
 
 def fetch_mis(items):
     batches = [items[i:i + 80] for i in range(0, len(items), 80)]
     out, statuses, failed_batches = [], [], []
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for batch, (msgs, status) in zip(batches, pool.map(fetch_mis_batch, batches)):
+    # 4 路並行（舊版 8 路易觸發 MIS 502），批次啟動錯開 0.15 秒
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = []
+        for batch in batches:
+            futures.append(pool.submit(fetch_mis_batch, batch))
+            time.sleep(0.15)
+        for batch, fut in zip(batches, futures):
+            msgs, status = fut.result()
             if msgs is None:
                 failed_batches.append(batch)
                 if status:
                     statuses.append(status)
             else:
                 out.extend(msgs)
-    # 失敗批次（非限流）補打一輪，逾時批次常只是慢
-    if failed_batches and len(failed_batches) <= 6 and not any(s in (403, 429) for s in statuses):
-        time.sleep(1)
+    # 失敗批次（非限流）低並行補打一輪，不設批數上限：
+    # 部分成功保留已取得，補打只打缺的批次
+    if failed_batches and not any(s in (403, 429) for s in statuses):
+        time.sleep(2)
         still = []
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            for batch, (msgs, status) in zip(failed_batches,
-                                             pool.map(fetch_mis_batch, failed_batches)):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for batch, (msgs, status) in zip(
+                    failed_batches,
+                    pool.map(lambda b: fetch_mis_batch(b, attempts=2),
+                             failed_batches)):
                 if msgs is None:
                     still.append(batch)
                     if status:
