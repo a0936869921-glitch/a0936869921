@@ -194,7 +194,18 @@
   #lookup-result { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }
   .stock-info { background: #0d1420; color: #e8edf5; border-radius: 14px;
             padding: 14px 14px 26px; max-width: 720px; }
-  .si-top { display: flex; align-items: flex-start; gap: 10px; }
+  .si-back-row { margin-bottom: 10px; }
+  .si-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .si-source { display: inline-block; vertical-align: middle; padding: 2px 9px;
+            border-radius: 999px; background: #37474f; color: #fff;
+            font-size: .82rem; font-weight: 800; white-space: nowrap; }
+  .si-source.src-golden { background: #ffd600; color: #000; }
+  .si-source.src-death { background: #f4511e; color: #fff; }
+  .si-source.src-obv { background: #1565c0; color: #fff; }
+  .si-source.src-lower { background: #2e7d32; color: #fff; }
+  .si-source.src-upper { background: #c62828; color: #fff; }
+  .si-source.src-removed { background: #6a1b9a; color: #fff; }
+  .si-source.src-burst { background: #ef6c00; color: #fff; }
   .si-back { font: inherit; font-size: 15px; font-weight: 700; min-height: 44px; padding: 8px 14px; border-radius: 999px;
             border: 1px solid #fff; background: #fff;
             color: #000; cursor: pointer; flex-shrink: 0; }
@@ -790,7 +801,10 @@ document.getElementById("dt-refresh").addEventListener("click", () => loadDaytra
 document.getElementById("panel-daytrade").addEventListener("click", (e) => {
   const btn = e.target.closest(".dt-item[data-code]");
   if (!btn) return;
-  openStockTechnical(btn.dataset.code, btn.dataset.name);
+  const inBurst = !!btn.closest("#dt-burst-list");
+  openStockTechnical(btn.dataset.code, btn.dataset.name,
+    inBurst ? { label: "單沖-最新爆量", cls: "src-burst" }
+            : { label: "單沖-當沖推薦", cls: "src-burst" });
 });
 
 /* DMI 交叉名單（收盤判定：近 3 日已交叉＋推估 5 日內即將交叉） */
@@ -1149,6 +1163,7 @@ let lookupCode = "";
 let pendingTechScroll = false;
 let quoteData = null;
 let returnTab = "list";
+let stockSource = { label: "查詢", cls: "" };
 let returnScrollY = 0;
 let returnHistoryDate = "";
 function scrollToTechnical() {
@@ -1329,6 +1344,7 @@ function startLookup(code, label, scrollToTech) {
   if (scrollToTech) scrollToTechnical();
 }
 function selectSuggestion(code, name) {
+  stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY;
   lookupInput.value = `${code} ${name}`;
   lookupClear.hidden = false;
   /* 選取後收鍵盤、不再 refocus，避免 iOS 把頁面捲回輸入框/跳到最上面 */
@@ -1345,14 +1361,14 @@ async function submitLookup() {
     return;
   }
   const leading = raw.match(/^([0-9A-Za-z]{4,6})(\s|$)/);
-  if (leading) { lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw, true); return; }
+  if (leading) { stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw, true); return; }
   try { await loadStockIndex(); } catch (e) { /* 索引載入失敗時仍嘗試代號查詢 */ }
   const q = raw.replace(/\s+/g, "");
   const exact = (stockIndex || []).find((st) => st.name.replace(/\s+/g, "") === q);
   if (exact) { selectSuggestion(exact.code, exact.name); return; }
   const first = findSuggestions(raw)[0];
   if (first) { selectSuggestion(first.code, first.name); return; }
-  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { lookupInput.blur(); startLookup(raw.toUpperCase(), raw, true); return; }
+  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(raw.toUpperCase(), raw, true); return; }
   summary.innerHTML = `<span class="error">找不到「${esc(raw)}」，請確認名稱或改輸入代號。</span>`;
   hideSuggestions();
 }
@@ -1492,7 +1508,21 @@ document.getElementById("trend-subtabs").addEventListener("click", (e) => {
   setTimeout(() => { if (currentTab === btn.dataset.trend) window.scrollTo(0, y); }, 60);
 });
 /* 其他分頁點任一檔：直接切到個股查詢並定位技術分析。用 click，滑動清單不誤觸 */
-function openStockTechnical(code, name) {
+function computeStockSource() {
+  const trend = { obv: ["趨勢分析-OBV", "src-obv"], lower: ["趨勢分析-布林下", "src-lower"],
+                  upper: ["趨勢分析-布林上", "src-upper"] };
+  if (trend[currentTab]) return { label: trend[currentTab][0], cls: trend[currentTab][1] };
+  if (currentTab === "dmi") return { label: "DMI-" + (DMI_LABELS[dmiSubtab] || "DMI"),
+    cls: dmiSubtab.includes("golden") ? "src-golden" : "src-death" };
+  if (currentTab === "large") return { label: "大單・" + largeGroup, cls: "src-burst" };
+  if (currentTab === "watch") return { label: "自選", cls: "" };
+  if (currentTab === "daytrade") return { label: "單沖", cls: "src-burst" };
+  if (currentTab === "list") return { label: "列表", cls: "" };
+  if (currentTab === "alerts") return { label: "提醒", cls: "" };
+  return { label: "查詢", cls: "" };
+}
+function openStockTechnical(code, name, source) {
+  stockSource = source || computeStockSource();
   if (currentTab !== "dmi") {
     pendingDmiNote = "";
     if (typeof setForceDmi === "function") setForceDmi(false);
@@ -1510,7 +1540,13 @@ for (const tbodyId of ["rows", "ind-list-rows", "ind-removed"]) {
   document.getElementById(tbodyId).addEventListener("click", (e) => {
     const tr = e.target.closest("[data-code]");
     if (!tr) return;
-    openStockTechnical(tr.dataset.code, tr.dataset.name);
+    if (tbodyId === "ind-removed") {
+      const cat = { obv: "OBV", lower: "布林下", upper: "布林上" }[currentTab] || "趨勢分析";
+      openStockTechnical(tr.dataset.code, tr.dataset.name,
+        { label: cat + "移出", cls: "src-removed" });
+    } else {
+      openStockTechnical(tr.dataset.code, tr.dataset.name);
+    }
   });
 }
 
@@ -1868,11 +1904,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.17"></script>
+<script src="/kchart.js?v=2026-12-15.18"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.17";
+const APP_VERSION = "2026-12-15.18";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

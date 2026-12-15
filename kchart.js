@@ -268,9 +268,11 @@ function renderStockInfo(){
   }).join("");
   preserveScroll(()=>{
     result.innerHTML=`<div class="stock-info" id="stock-info-box">
-      <div class="si-top">
+      <div class="si-back-row">
         <button type="button" class="si-back" id="si-back">‹ 返回原本位置</button>
-        <div><span class="si-name">${esc(name)}</span><span class="si-code">${esc(code)}</span><span class="si-market">${marketName(market)}</span>${q&&q.isLarge?'<span class="badge">大單</span>':""}</div>
+      </div>
+      <div class="si-top">
+        <span class="si-name">${esc(name)}</span><span class="si-code">${esc(code)}</span><span class="si-market">${marketName(market)}</span>${(typeof stockSource!=="undefined"&&stockSource&&stockSource.label)?`<span class="si-source ${esc(stockSource.cls||"")}">${esc(stockSource.label)}</span>`:""}
       </div>
       <div class="si-price-row"><span class="si-price ${cls}">${fmt(price)}</span>
         <span class="si-change ${cls}">${change===null?"—":sign+change}　${changePct===null?"—":sign+changePct+"%"}</span></div>
