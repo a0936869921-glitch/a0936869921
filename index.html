@@ -23,7 +23,8 @@
          -webkit-tap-highlight-color: transparent; }
   button { touch-action: manipulation; }
   button:active { filter: brightness(.92); }
-  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; white-space: nowrap; }
+  .app-version { font-size: .78rem; font-weight: 500; color: #888; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
   .meta { color: #888; font-size: .9rem; margin-bottom: 12px; }
   .summary { font-weight: 600; margin-bottom: 12px; }
   /* 底部固定分頁列（2026-12-14 改版，像原生 App 點選切換） */
@@ -362,7 +363,7 @@
 </style>
 </head>
 <body>
-<h1>CK誌台股天書</h1>
+<h1>CK誌台股天書<span class="app-version" id="app-version"></span></h1>
 <div class="meta">台股大單監控（單筆 300 張以上）｜監控 38 檔權值／上櫃熱門股（已排除 ETF 與銀行/金控股，市值超過 100 億元才編入），每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
 
 <div class="install-hint" id="install-hint" hidden>
@@ -1761,11 +1762,12 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.6"></script>
+<script src="/kchart.js?v=2026-12-15.7"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.6";
+const APP_VERSION = "2026-12-15.7";
+document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
