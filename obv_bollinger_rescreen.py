@@ -249,9 +249,9 @@ def removed_duplicates(today_removed, as_of, prior_payloads):
                 a = agg.setdefault(r["code"], {"code": r["code"], "name": r.get("name"),
                                                "count": 0, "events": []})
                 a["count"] += 1
+                # 累計事件不重複存 reason（原因在各日 removed 內），避免檔案膨脹
                 a["events"].append({"date": d, "category": key,
-                                    "category_label": CATEGORY_LABELS.get(key, key),
-                                    "reason": r.get("reason")})
+                                    "category_label": CATEGORY_LABELS.get(key, key)})
     cumulative = [a for a in agg.values() if a["count"] >= 2]
     cumulative.sort(key=lambda x: (-x["count"], x["code"]))
     return {"as_of": as_of, "retention_days": RETENTION_DAYS,
