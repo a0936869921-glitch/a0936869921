@@ -68,6 +68,18 @@
   tr.clickable { cursor: pointer; }
   tr.clickable:active { background: rgba(230, 81, 0, .18); }
   tr.clickable td:first-child { text-decoration: underline dotted rgba(230,81,0,.7); text-underline-offset: 3px; }
+  /* 移出名單：直式列，原因自動換行，手機寬度內直接看得到、不用左右滑 */
+  .removed-list { border-top: 1px solid rgba(128,128,128,.3); }
+  .removed-item { display: block; width: 100%; min-height: 56px; font: inherit; font-size: 1rem;
+                  text-align: left; padding: 10px 4px; border: 0;
+                  border-bottom: 1px solid rgba(128,128,128,.3);
+                  background: transparent; color: inherit; cursor: pointer; touch-action: pan-y; }
+  .removed-item:active { background: rgba(230,81,0,.18); }
+  .removed-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+  .removed-code { font-weight: 700; text-decoration: underline dotted rgba(230,81,0,.7); text-underline-offset: 3px; }
+  .removed-meta { color: #888; font-size: .9rem; }
+  .removed-reason { display: block; margin-top: 3px; line-height: 1.55;
+                    white-space: normal; overflow-wrap: anywhere; }
   .up { color: #d32f2f; } .down { color: #2e7d32; }
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
@@ -331,7 +343,7 @@
 
 <section id="panel-large">
   <div class="summary" id="summary">載入中…</div>
-  <div class="wrap">
+  <div class="wrap" id="large-wrap">
   <table>
     <thead><tr>
       <th>代號／名稱</th><th>時間</th><th>價格</th><th>漲跌</th><th>漲跌幅</th>
@@ -463,7 +475,7 @@
 <section id="panel-indicators" hidden>
   <div class="ind-date-row"><label for="ind-date-select">名單日期</label><select class="ind-date-select" id="ind-date-select" aria-label="選擇名單日期"><option value="">最新名單</option></select><span>歷史名單保留 30 天，可隨時查察</span></div>
   <div class="summary" id="ind-summary">載入中…</div>
-  <div class="wrap">
+  <div class="wrap" id="ind-wrap">
   <table>
     <thead id="ind-head"></thead>
     <tbody id="ind-list-rows"></tbody>
@@ -479,6 +491,20 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const marketName = (m) => m === "TWSE" ? "上市" : m === "TPEx" ? "上櫃" : (m || "—");
 
+/* 刷新/重繪前後保存捲動位置，避免使用者滑到表格右側或列表中段時被跳回原點 */
+function captureScroll() {
+  const wraps = {};
+  document.querySelectorAll(".wrap[id]").forEach((el) => { wraps[el.id] = el.scrollLeft; });
+  return { y: window.scrollY, wraps };
+}
+function restoreScroll(state) {
+  if (!state) return;
+  for (const [id, left] of Object.entries(state.wraps)) {
+    const el = document.getElementById(id);
+    if (el && el.scrollLeft !== left) el.scrollLeft = left;
+  }
+  if (window.scrollY !== state.y) window.scrollTo(0, state.y);
+}
 async function load() {
   const summary = document.getElementById("summary");
   try {
@@ -491,6 +517,7 @@ async function load() {
       (data.fallback && data.fallback.used
         ? `｜Yahoo 備援 ${data.sourceCounts.yahoo} 檔（備援無最新一筆張數，該檔不判大單）`
         : "");
+    const scrollState = captureScroll();
     document.getElementById("rows").innerHTML = data.quotes.map((q) => {
       const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
       const sign = q.change > 0 ? "+" : "";
@@ -504,6 +531,7 @@ async function load() {
         <td>${q.lastLots === null ? "—（備援）" : fmt(q.lastLots)}${q.isCloseAuction ? "（收盤集合）" : ""}</td>
       </tr>`;
     }).join("");
+    restoreScroll(scrollState);
   } catch (e) {
     summary.innerHTML = `<span class="error">載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;
   }
@@ -667,6 +695,7 @@ async function renderIndicators(forceLive) {
     summary.textContent =
       `${view.title}｜名單日期：${data.as_of} 收盤${indHistoryDate ? "（歷史名單，價格為該日收盤，不顯示即時價）" : "（最新，盤後篩選）"}｜共 ${all.length} 檔` +
       (q ? `｜搜尋結果 ${rows.length} 檔` : "") + liveNote;
+    const scrollState = captureScroll();
     const asofLabel = (data.as_of || "").slice(5).replace("-", "/");
     document.getElementById("ind-head").innerHTML =
       "<tr>" + view.head.map((h) => `<th>${h.replace("__ASOF__", asofLabel)}</th>`).join("") + "</tr>";
@@ -686,9 +715,9 @@ async function renderIndicators(forceLive) {
       ? `<div class="notes"><p>${view.title}：此日期為首份紀錄，無移出紀錄。</p></div>`
       : `<h3 style="margin:16px 0 8px">${view.title} 今日移出（${removedRows.length} 檔${data.compared_to ? `，與 ${esc(data.compared_to)} 名單比對` : ""}）</h3>` +
         (removedRows.length
-          ? `<div class="wrap"><table><thead><tr><th>代號／名稱</th><th>市場</th><th>收盤</th><th>移出原因（出處說明）</th></tr></thead><tbody>` +
-            removedRows.map((r) => `<tr class="clickable" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析"><td>${esc(r.code)} ${esc(r.name)}</td><td>${marketName(r.market)}</td><td>${r.close === null || r.close === undefined ? "—" : fmt(r.close)}</td><td style="white-space:normal;text-align:left">${esc(r.reason)}</td></tr>`).join("") +
-            `</tbody></table></div>`
+          ? `<div class="removed-list">` +
+            removedRows.map((r) => `<button type="button" class="removed-item" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析"><span class="removed-head"><span class="removed-code">${esc(r.code)} ${esc(r.name)}</span><span class="removed-meta">${marketName(r.market)}｜收盤 ${r.close === null || r.close === undefined ? "—" : fmt(r.close)}</span></span><span class="removed-reason">移出原因：${esc(r.reason)}</span></button>`).join("") +
+            `</div>`
           : `<div class="notes"><p>今日無移出。</p></div>`));
     const d = data.definitions || {};
     document.getElementById("ind-notes").innerHTML =
@@ -701,6 +730,7 @@ async function renderIndicators(forceLive) {
       `<p>證交所 MIS 抓不到的股票會用 Yahoo Finance 備援補價格與累積量（標示「備援」）；Yahoo 沒有最新一筆張數，總量口徑與證交所略有差異。</p>` +
       `<p>今日量能方向是盤中 OBV 估算：sign(即時價 - 昨收) x 今日累積成交量；開盤初期量小、參考性低，正式 OBV 以收盤為準。</p>` +
       `<p>指標為落後指標，觸及布林下緣不代表買點、觸及上緣不代表賣點。非投資建議。</p>`;
+    restoreScroll(scrollState);
   } catch (e) {
     summary.innerHTML = `<span class="error">指標資料載入失敗：${esc(e.message)}</span>`;
   }
@@ -1023,7 +1053,7 @@ function openStockTechnical(code, name) {
 }
 for (const tbodyId of ["rows", "ind-list-rows", "ind-removed"]) {
   document.getElementById(tbodyId).addEventListener("click", (e) => {
-    const tr = e.target.closest("tr[data-code]");
+    const tr = e.target.closest("[data-code]");
     if (!tr) return;
     openStockTechnical(tr.dataset.code, tr.dataset.name);
   });
@@ -1381,11 +1411,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-14.9"></script>
+<script src="/kchart.js?v=2026-12-15.1"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-14.9";
+const APP_VERSION = "2026-12-15.1";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
