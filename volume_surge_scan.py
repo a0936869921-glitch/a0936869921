@@ -21,10 +21,12 @@
 import csv
 import io
 import json
+import random
 import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone, timedelta
 
@@ -148,11 +150,18 @@ def _fetch_mis_batch(batch):
     last_err = None
     for attempt in range(3):
         try:
-            data = json.loads(http_get(url, timeout=15))
+            data = json.loads(http_get(url, timeout=12))
             return data.get("msgArray", [])
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code in (403, 429):
+                break  # 限流不重試、不硬打（2026-12-15 防撞牆）
+            if attempt < 2:
+                time.sleep((attempt + 1) + random.uniform(0, 0.5))
         except Exception as e:
             last_err = e
-            time.sleep(0.5 * (attempt + 1))
+            if attempt < 2:
+                time.sleep((attempt + 1) + random.uniform(0, 0.5))
     print(f"MIS batch {batch[0][1]}.. error: {last_err}", file=sys.stderr)
     return None
 
@@ -163,8 +172,12 @@ def fetch_mis(items):
     batches = [items[i:i + 80] for i in range(0, len(items), 80)]
     out = []
     failed = 0
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        for result in pool.map(_fetch_mis_batch, batches):
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = []
+        for batch in batches:  # 錯峰+抖動啟動，避免同秒齊打 MIS
+            futures.append(pool.submit(_fetch_mis_batch, batch))
+            time.sleep(0.15 + random.uniform(0, 0.1))
+        for result in (f.result() for f in futures):
             if result is None:
                 failed += 1
             else:

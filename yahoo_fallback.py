@@ -13,9 +13,12 @@ Yahoo Finance 備援行情（免金鑰、非官方介面）。
   Yahoo 實測也是 .TW（2026-12-12 驗證，.TWO 回 404）。
 """
 import json
+import random
 import sys
+import time
+import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
 TW_TZ = timezone(timedelta(hours=8))
@@ -39,6 +42,11 @@ def fetch_yahoo_quote(code, market_or_ex, timeout=15):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        print(f"Yahoo {symbol} error: HTTP {e.code}", file=sys.stderr)
+        if e.code in (403, 429):
+            return {"_http_status": e.code}  # 限流訊號，批次層立即停
+        return None
     except Exception as e:
         print(f"Yahoo {symbol} error: {e}", file=sys.stderr)
         return None
@@ -85,17 +93,37 @@ def fetch_yahoo_many(items, max_requests=200, max_workers=4, timeout=15):
         "failed": 0,
         "skipped_over_cap": max(0, len(items) - max_requests),
         "max_requests": max_requests,
+        "stopped_reason": None,
     }
     todo = items[:max_requests]
-    stats["attempted"] = len(todo)
     quotes = {}
     if not todo:
         return quotes, stats
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        for (code, _), q in zip(todo, pool.map(lambda it: fetch_yahoo_quote(it[0], it[1], timeout=timeout), todo)):
-            if q:
+    # 防撞牆（2026-12-15）：並行上限 4、逐批錯峰+抖動啟動；
+    # 403/429 立即取消未啟動請求，不硬打 Yahoo。
+    workers = max(1, min(max_workers, 4))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {}
+        for it in todo:
+            fut = pool.submit(fetch_yahoo_quote, it[0], it[1], timeout)
+            futures[fut] = it[0]
+            stats["attempted"] += 1
+            time.sleep(0.05 + random.uniform(0, 0.07))
+        for fut in as_completed(futures):
+            code = futures[fut]
+            try:
+                q = fut.result()
+            except Exception:
+                q = None
+            if q and q.get("_http_status") in (403, 429):
+                stats["failed"] += 1
+                if not stats["stopped_reason"]:
+                    stats["stopped_reason"] = f"http_{q['_http_status']}"
+                    for other in futures:
+                        other.cancel()
+            elif q:
                 quotes[code] = q
                 stats["succeeded"] += 1
-            else:
+            elif not fut.cancelled():
                 stats["failed"] += 1
     return quotes, stats

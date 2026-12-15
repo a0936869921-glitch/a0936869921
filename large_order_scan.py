@@ -14,6 +14,7 @@
 """
 import json
 import os
+import random
 import sys
 import time
 import urllib.error
@@ -49,21 +50,43 @@ WATCHLIST = [
     ("otc", "5274"), ("otc", "3081"), ("tse", "6805"), ("otc", "3491"),
 ]
 
-def fetch_mis(items):
-    """items: list of (ex, code). Return msgArray list."""
+def fetch_mis(items, stats=None):
+    """items: list of (ex, code). Return msgArray list.
+
+    防撞牆（2026-12-15）：44 檔單批優先必抓；502/逾時退避重試
+    （1s/2s + 抖動，最多 3 次），403/429 限流不重試、立即停並記錄。
+    """
     out = []
-    # MIS 一次最多約 100 檔，分批
     for i in range(0, len(items), 80):
         batch = items[i:i+80]
         ex_ch = "|".join(f"{ex}_{code}.tw" for ex, code in batch)
         url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ex_ch}&json=1&delay=0"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        try:
-            with urllib.request.urlopen(req, timeout=20) as r:
-                data = json.loads(r.read().decode("utf-8"))
-            out.extend(data.get("msgArray", []))
-        except Exception as e:
-            print(f"MIS batch {i} error: {e}", file=sys.stderr)
+        for attempt in range(3):
+            if stats is not None:
+                stats["attempted"] = stats.get("attempted", 0) + 1
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            try:
+                with urllib.request.urlopen(req, timeout=12) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+                out.extend(data.get("msgArray", []))
+                if stats is not None:
+                    stats["succeeded"] = stats.get("succeeded", 0) + 1
+                break
+            except urllib.error.HTTPError as e:
+                print(f"MIS batch {i} HTTP {e.code}", file=sys.stderr)
+                if stats is not None:
+                    stats.setdefault("http_statuses", []).append(e.code)
+                if e.code in (403, 429):
+                    if stats is not None:
+                        stats["stopped_reason"] = f"http_{e.code}"
+                    return out
+            except Exception as e:
+                print(f"MIS batch {i} error: {e}", file=sys.stderr)
+            if attempt < 2:
+                time.sleep((attempt + 1) + random.uniform(0, 0.5))
+        else:
+            if stats is not None:
+                stats["failed_batches"] = stats.get("failed_batches", 0) + 1
     return out
 
 def load_state(today_iso):
@@ -189,7 +212,8 @@ def main(argv=None):
     prev_source = state.get("prev_source", {})
     seen = set(state.get("seen", []))
 
-    msgs = [] if force_yahoo_test else fetch_mis(WATCHLIST)
+    mis_stats = {"attempted": 0, "succeeded": 0, "failed_batches": 0, "http_statuses": [], "stopped_reason": None}
+    msgs = [] if force_yahoo_test else fetch_mis(WATCHLIST, mis_stats)
     by_code = {m.get("c", ""): m for m in msgs if m.get("c")}
     missing = [(ex, code) for ex, code in WATCHLIST if code not in by_code]
 
@@ -342,6 +366,7 @@ def main(argv=None):
         "checked_count": checked,
         "missing_count": len(WATCHLIST) - checked,
         "source_counts": source_counts,
+        "mis_status": mis_stats,
         "fallback": fallback,
         "price_cap": PRICE_CAP,
         "hits": hits,

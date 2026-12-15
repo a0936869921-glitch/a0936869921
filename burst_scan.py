@@ -24,6 +24,7 @@
 """
 import fcntl
 import json
+import random
 import math
 import os
 import sys
@@ -87,7 +88,7 @@ def fetch_mis_batch(batch, attempts=3):
         except Exception:
             last_status = None
         if attempt < attempts - 1:
-            time.sleep(1.0 * (attempt + 1))
+            time.sleep((attempt + 1) + random.uniform(0, 0.5))
     return None, last_status
 
 
@@ -99,7 +100,7 @@ def fetch_mis(items):
         futures = []
         for batch in batches:
             futures.append(pool.submit(fetch_mis_batch, batch))
-            time.sleep(0.15)
+            time.sleep(0.15 + random.uniform(0, 0.1))
         for batch, fut in zip(batches, futures):
             msgs, status = fut.result()
             if msgs is None:
@@ -273,7 +274,8 @@ def fetch_fugle_many(codes):
                 return code, None, e.code
             except Exception:
                 return code, None, None
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        # Fugle 額度預留大單逐筆優先：第三層補量降為 2 並行（2026-12-15）
+        with ThreadPoolExecutor(max_workers=2) as pool:
             for code, q, status in pool.map(_one, rest):
                 if q and q.get("total_lots") is not None:
                     quotes[code] = q
@@ -458,7 +460,7 @@ def main(argv=None):
     if fallback_candidates:
         yahoo_quotes, fb_stats = fetch_yahoo_many(
             [(c, stocks[c]["market"]) for c in fallback_candidates],
-            max_requests=YAHOO_MAX_REQUESTS, max_workers=8, timeout=8)
+            max_requests=YAHOO_MAX_REQUESTS, max_workers=4, timeout=8)
 
     # 第三層備援 Fugle：Yahoo 仍缺、昨日量達門檻者，依昨日量優先補子集
     still_missing = [c for c in fallback_candidates if c not in yahoo_quotes]
