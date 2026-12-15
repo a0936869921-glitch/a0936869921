@@ -721,6 +721,7 @@ async function renderIndicators(forceLive) {
           : `<div class="notes"><p>今日無移出。</p></div>`));
     const d = data.definitions || {};
     document.getElementById("ind-notes").innerHTML =
+      (data.note ? `<p>${esc(data.note)}</p>` : "") +
       `<p>點任一檔股票，直接跳到個股查詢並顯示技術分析。名單每個交易日收盤後自動更新，歷史名單保留 30 天，可用上方「名單日期」隨時查察；歷史名單顯示該日收盤價，不混入今日即時價。</p>` +
       `<p>篩選範圍：${esc(d.scope || "")}</p>` +
       `<p>${esc(d.obv_uptrend || "")}</p>` +
@@ -1411,11 +1412,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.1"></script>
+<script src="/kchart.js?v=2026-12-15.2"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.1";
+const APP_VERSION = "2026-12-15.2";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
