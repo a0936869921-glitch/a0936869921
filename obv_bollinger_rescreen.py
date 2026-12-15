@@ -367,6 +367,23 @@ def main():
         json.dump(payload, f, ensure_ascii=False)
     os.replace(tmp, os.path.join(args.staging, "indicators.json"))
     result["history_dates"] = hist_dates
+    # 當沖推薦基準檔同步再生（失敗不擋名單更新，保留舊基準）
+    try:
+        sys.path.insert(0, BASE)
+        sys.path.insert(0, args.staging)
+        import daytrade_baseline
+        result["daytrade_baseline"] = daytrade_baseline.generate(
+            args.staging, target.isoformat())
+    except Exception as e:
+        result["daytrade_baseline"] = {"ok": False, "error": str(e)}
+    # DMI 黃金/死亡交叉名單同步再生（失敗不擋名單更新，保留舊 DMI 名單）
+    try:
+        sys.path.insert(0, BASE)
+        sys.path.insert(0, args.staging)
+        import dmi_lists
+        result["dmi"] = dmi_lists.generate(args.staging, target.isoformat())
+    except Exception as e:
+        result["dmi"] = {"ok": False, "error": str(e)}
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

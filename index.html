@@ -28,7 +28,7 @@
   .summary { font-weight: 600; margin-bottom: 12px; }
   /* 底部固定分頁列（2026-12-14 改版，像原生 App 點選切換） */
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
-          display: grid; grid-template-columns: repeat(8, 1fr);
+          display: grid; grid-template-columns: repeat(7, 1fr);
           background: rgba(13,20,32,.97); border-top: 1px solid rgba(255,255,255,.14);
           padding: 4px calc(2px + env(safe-area-inset-right))
                    calc(4px + env(safe-area-inset-bottom))
@@ -41,8 +41,8 @@
                  min-height: 56px; min-width: 0; padding: 5px 1px 3px;
                  border: 0; border-radius: 12px; background: transparent;
                  color: #9fb0c3; cursor: pointer; position: relative; }
-  .tabs button svg { width: 23px; height: 23px; flex: 0 0 auto; }
-  .tabs button span { font-size: 12px; line-height: 1.15; white-space: nowrap; }
+  .tabs button svg { width: 21px; height: 21px; flex: 0 0 auto; }
+  .tabs button span { font-size: 11px; line-height: 1.15; white-space: nowrap; }
   .tabs button.active { color: #ff8a3d; font-weight: 700; }
   .tabs button.active::before { content: ""; position: absolute; top: -5px;
                  left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px;
@@ -80,6 +80,36 @@
   .removed-meta { color: #888; font-size: .9rem; }
   .removed-reason { display: block; margin-top: 3px; line-height: 1.55;
                     white-space: normal; overflow-wrap: anywhere; }
+  /* 移出重複核對：依類別歸類收合，不要整段列名 */
+  .dup-box { margin: 14px 0 4px; }
+  .dup-overview { font-weight: 600; line-height: 1.55; margin-bottom: 8px; }
+  .dup-cat { border-top: 1px solid rgba(128,128,128,.3); }
+  .dup-cat-btn { display: flex; width: 100%; min-height: 48px; align-items: center;
+                 justify-content: space-between; gap: 8px; font: inherit; font-weight: 700;
+                 text-align: left; padding: 10px 4px; border: 0; background: transparent;
+                 color: inherit; cursor: pointer; touch-action: pan-y; }
+  .dup-cat-btn .dup-arrow { color: #888; font-weight: 400; }
+  .dup-subhead { color: #888; font-size: .9rem; font-weight: 700; margin: 8px 4px 2px; }
+  .dup-item { display: flex; width: 100%; min-height: 48px; align-items: center;
+              justify-content: space-between; gap: 8px; font: inherit; text-align: left;
+              padding: 8px 4px; border: 0; border-bottom: 1px solid rgba(128,128,128,.2);
+              background: transparent; color: inherit; cursor: pointer; touch-action: pan-y; }
+  .dup-item:active { background: rgba(230,81,0,.18); }
+  .dup-item .dup-name { font-weight: 700; text-decoration: underline dotted rgba(230,81,0,.7);
+                        text-underline-offset: 3px; }
+  .dup-item .dup-meta { color: #888; font-size: .9rem; white-space: nowrap; }
+  /* 當沖推薦：直式排行列，手機寬度內看完不用左右滑 */
+  .dt-item { display: block; width: 100%; min-height: 64px; font: inherit; text-align: left;
+             padding: 10px 4px; border: 0; border-bottom: 1px solid rgba(128,128,128,.3);
+             background: transparent; color: inherit; cursor: pointer; touch-action: pan-y; }
+  .dt-item:active { background: rgba(230,81,0,.18); }
+  .dt-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+  .dt-rank { font-weight: 800; color: #e65100; min-width: 2em; }
+  .dt-name { font-weight: 700; text-decoration: underline dotted rgba(230,81,0,.7);
+             text-underline-offset: 3px; }
+  .dt-score { margin-left: auto; font-weight: 800; }
+  .dt-meta { display: block; margin-top: 3px; line-height: 1.55; overflow-wrap: anywhere; }
+  .dt-reasons { display: block; margin-top: 2px; color: #888; font-size: .9rem; }
   .up { color: #d32f2f; } .down { color: #2e7d32; }
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
@@ -331,9 +361,8 @@
 <nav class="tabs" id="tabs" aria-label="主要分頁">
   <button type="button" data-tab="large" class="active" aria-label="大單監控" title="大單監控"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><span>大單</span></button>
   <button type="button" data-tab="watch" aria-label="自選" title="自選"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.7l-5.4 2.9 1.1-6L3.2 9.4l6.1-.8z"/></svg><span>自選</span></button>
-  <button type="button" data-tab="obv" aria-label="OBV 上升（122）" title="OBV 上升（122）"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>OBV</span></button>
-  <button type="button" data-tab="lower" aria-label="布林下緣（76）" title="布林下緣（76）"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 5c5 0 5 14 8 14s3-14 8-14M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>布林下</span></button>
-  <button type="button" data-tab="upper" aria-label="布林上緣（28）" title="布林上緣（28）"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 19c5 0 5-14 8-14s3 14 8 14M4 5h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>布林上</span></button>
+  <button type="button" data-tab="trend" aria-label="趨勢分析（OBV／布林／DMI）" title="趨勢分析"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>趨勢分析</span></button>
+  <button type="button" data-tab="daytrade" aria-label="當沖推薦名單" title="當沖推薦名單"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span>當沖</span></button>
   <button type="button" data-tab="list" aria-label="個股列表" title="個股列表"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="4.5" cy="18" r="1.6"/></svg><span>列表</span></button>
   <button type="button" data-tab="lookup" aria-label="個股查詢" title="個股查詢"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>查詢</span></button>
   <button type="button" data-tab="alerts" aria-label="提醒" title="提醒"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 5-2 6-2 6h16s-2-1-2-6a6 6 0 0 0-6-6ZM10 19a2.2 2.2 0 0 0 4 0"/></svg><span>提醒</span></button>
@@ -419,6 +448,7 @@
   </div>
   <div class="summary" id="lookup-summary">輸入中文名稱或任意上市／上櫃／ETF 代號查詢即時報價，查詢後每 30 秒自動更新。</div>
   <div id="lookup-result"></div>
+  <div id="lookup-dmi-note"></div>
   <div id="lookup-technical"></div>
   <div class="notes">
     <p>資料來源：證交所 MIS 即時行情（免金鑰）；證交所抓不到時自動改用 Yahoo Finance 備援並標示來源，備援沒有最新一筆張數、總量口徑略有差異。技術分析用證交所／櫃買官方歷史日資料，抓不到時用 Yahoo 日K 備援並標示。</p>
@@ -477,6 +507,15 @@
   </div>
 </section>
 
+<section id="panel-trendbar" hidden>
+  <div class="list-filters" id="trend-subtabs" role="tablist" aria-label="趨勢分析分類">
+    <button type="button" data-trend="obv" class="active">OBV</button>
+    <button type="button" data-trend="lower">布林下</button>
+    <button type="button" data-trend="upper">布林上</button>
+    <button type="button" data-trend="dmi">DMI</button>
+  </div>
+</section>
+
 <section id="panel-indicators" hidden>
   <div class="ind-date-row"><label for="ind-date-select">名單日期</label><select class="ind-date-select" id="ind-date-select" aria-label="選擇名單日期"><option value="">最新名單</option></select><span>歷史名單保留 30 天，可隨時查察</span></div>
   <div class="summary" id="ind-summary">載入中…</div>
@@ -488,6 +527,22 @@
   </div>
   <div id="ind-removed"></div>
   <div class="notes" id="ind-notes"></div>
+</section>
+
+<section id="panel-daytrade" hidden>
+  <div class="summary" id="dt-summary">載入當沖推薦中…</div>
+  <div id="dt-list"></div>
+  <div class="notes" id="dt-notes"></div>
+</section>
+
+<section id="panel-dmi" hidden>
+  <div class="summary" id="dmi-summary">載入 DMI 名單中…</div>
+  <div class="list-filters" id="dmi-subtabs" role="tablist" aria-label="DMI 交叉分類">
+    <button type="button" data-dmi="golden" class="active">黃金交叉</button>
+    <button type="button" data-dmi="death">死亡交叉</button>
+  </div>
+  <div id="dmi-list"></div>
+  <div class="notes" id="dmi-notes"></div>
 </section>
 
 <script>
@@ -587,7 +642,119 @@ setInterval(() => {
   if (["obv", "lower", "upper"].includes(currentTab) && !indHistoryDate) renderIndicators(true);
   if (currentTab === "lookup" && lookupCode) loadLookup(lookupCode);
   if (currentTab === "watch" && document.getElementById("watch-edit").hidden) loadWatchlist();
+  if (currentTab === "daytrade") loadDaytrade();
 }, 30000);
+
+/* 當沖推薦名單：資料排行（量能/波動/流動性評分），非買賣建議 */
+async function loadDaytrade() {
+  const summary = document.getElementById("dt-summary");
+  try {
+    const r = await fetch("/api/daytrade");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    const scrollState = captureScroll();
+    summary.textContent =
+      `當沖推薦前 ${data.ranked.length} 名｜${data.marketStatus}｜更新 ${new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false })}` +
+      `｜基準日 ${data.baselineAsOf}｜候選池 ${data.poolCount} 檔、取得 ${data.checkedCount} 檔` +
+      (data.missingCount ? `、缺漏 ${data.missingCount} 檔` : "") +
+      (data.fallback && data.fallback.used ? `、Yahoo 備援 ${data.sourceCounts.yahoo} 檔` : "") +
+      `｜每 30 秒更新`;
+    document.getElementById("dt-list").innerHTML = data.ranked.length
+      ? data.ranked.map((q) => {
+          const cls = q.changePct > 0 ? "up" : q.changePct < 0 ? "down" : "";
+          const sign = q.changePct > 0 ? "+" : "";
+          return `<button type="button" class="dt-item" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">` +
+            `<span class="dt-head"><span class="dt-rank">${q.rank}</span>` +
+            `<span class="dt-name">${esc(q.code)} ${esc(q.name)}</span>` +
+            (q.source === "yahoo" ? '<span class="badge obv">備援</span>' : "") +
+            `<span class="dt-score">評分 ${fmt(q.score)}</span></span>` +
+            `<span class="dt-meta">${fmt(q.price)} 元 <span class="${cls}">${sign}${fmt(q.changePct)}%</span>` +
+            `｜振幅 ${fmt(q.amplitudePct)}%｜量 ${fmt(q.totalLots)} 張｜量比 ${fmt(q.volumeRatio)} 倍` +
+            `｜成交 ${fmt(q.amountYi)} 億元｜市值 ${fmt(Math.round(q.marketCapYi))} 億元</span>` +
+            `<span class="dt-reasons">入選理由：${q.reasons.map(esc).join("、") || "綜合評分"}（流動性 ${fmt(q.scoreParts.liquidity)}／波動 ${fmt(q.scoreParts.volatility)}／量比 ${fmt(q.scoreParts.volumeRatio)}／趨勢 ${fmt(q.scoreParts.trend)}／市值價格 ${fmt(q.scoreParts.capPrice)}）</span></button>`;
+        }).join("")
+      : `<div class="notes"><p>目前無符合門檻的標的（盤初量能未達門檻時可能暫時空白）。</p></div>`;
+    document.getElementById("dt-notes").innerHTML =
+      `<p>${esc(data.criteria)}</p><p>${esc(data.disclaimer)}</p>` +
+      `<p>點任一檔看技術分析，返回會回到當沖分頁原位置。銀行/證券/金控/保險/期貨/票券等金融股已排除（官方產業別17金融保險業40檔，與單沖爆量同一口徑）。</p>`;
+    restoreScroll(scrollState);
+  } catch (e) {
+    summary.innerHTML = `<span class="error">當沖推薦載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;
+  }
+}
+document.getElementById("dt-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-code]");
+  if (!btn) return;
+  openStockTechnical(btn.dataset.code, btn.dataset.name);
+});
+
+/* DMI 黃金/死亡交叉名單（收盤判定，近 3 個交易日交叉） */
+let dmiData = null;
+let dmiSubtab = "golden";
+let pendingDmiNote = "";
+async function loadDmi() {
+  const summary = document.getElementById("dmi-summary");
+  try {
+    if (!dmiData) {
+      const r = await fetch("/dmi.json", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      dmiData = await r.json();
+    }
+    const scrollState = captureScroll();
+    const rows = dmiData[dmiSubtab] || [];
+    document.querySelectorAll("#dmi-subtabs button").forEach((b) => {
+      const k = b.dataset.dmi;
+      b.textContent = `${k === "golden" ? "黃金交叉" : "死亡交叉"}（${(dmiData[k] || []).length}檔）`;
+      b.classList.toggle("active", k === dmiSubtab);
+    });
+    summary.textContent =
+      `DMI(14,6) ${dmiSubtab === "golden" ? "黃金交叉（+DI 上穿 -DI）" : "死亡交叉（+DI 下穿 -DI）"}` +
+      `｜名單日期：${dmiData.as_of} 收盤判定（近 3 個交易日交叉）｜共 ${rows.length} 檔｜依 ADX 由高到低排序`;
+    document.getElementById("dmi-list").innerHTML = rows.length
+      ? rows.map((q) => {
+          const cls = q.change_pct > 0 ? "up" : q.change_pct < 0 ? "down" : "";
+          const sign = q.change_pct > 0 ? "+" : "";
+          return `<button type="button" class="dt-item" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">` +
+            `<span class="dt-head"><span class="dt-name">${esc(q.code)} ${esc(q.name)}</span>` +
+            `<span class="dt-score">ADX ${fmt(q.adx)}</span></span>` +
+            `<span class="dt-meta">收盤 ${fmt(q.close)} 元 <span class="${cls}">${sign}${fmt(q.change_pct)}%</span>` +
+            `｜+DI ${fmt(q.plus_di)}｜-DI ${fmt(q.minus_di)}｜交叉日 ${esc(q.cross_date)}${q.days_ago ? `（${q.days_ago} 天前）` : "（當日）"}` +
+            `｜${esc(q.strength)}</span></button>`;
+        }).join("")
+      : `<div class="notes"><p>近 3 個交易日無此類交叉。</p></div>`;
+    const d = dmiData.definitions || {};
+    document.getElementById("dmi-notes").innerHTML =
+      `<p>${esc(d.scope || "")}</p><p>${esc(d.dmi || "")}</p>` +
+      `<p>點任一檔看技術圖（線圖3會顯示 DMI）與說明分析，返回會回到 DMI 原子分頁原位置。名單為收盤判定、非盤中即時交叉；每個交易日收盤後更新，歷史保留 30 天。</p>` +
+      `<p>ADX 只看趨勢強弱、不看方向：ADX≥25 趨勢強、20-25 趨勢形成、&lt;20 趨勢弱；盤整時 +DI/-DI 交叉容易是假訊號。非買賣建議、不保證獲利。</p>`;
+    restoreScroll(scrollState);
+  } catch (e) {
+    summary.innerHTML = `<span class="error">DMI 名單載入失敗：${esc(e.message)}</span>`;
+  }
+}
+document.getElementById("dmi-subtabs").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-dmi]");
+  if (!btn) return;
+  dmiSubtab = btn.dataset.dmi;
+  loadDmi();
+});
+document.getElementById("dmi-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-code]");
+  if (!btn || !dmiData) return;
+  const q = (dmiData[dmiSubtab] || []).find((x) => x.code === btn.dataset.code);
+  if (q) {
+    const golden = dmiSubtab === "golden";
+    pendingDmiNote =
+      `<div class="notes"><h3 style="margin:12px 0 6px">DMI 說明分析（${golden ? "黃金交叉" : "死亡交叉"}）</h3>` +
+      `<p>${esc(q.code)} ${esc(q.name)}：${esc(q.cross_date)} ${golden ? "+DI 由下往上穿越 -DI" : "+DI 由上往下穿越 -DI"}` +
+      `，代表${golden ? "多方力道轉強、空方力道轉弱" : "空方力道轉強、多方力道轉弱"}。</p>` +
+      `<p>目前（${esc(dmiData.as_of)} 收盤）+DI ${fmt(q.plus_di)}、-DI ${fmt(q.minus_di)}、ADX ${fmt(q.adx)}（${esc(q.strength)}）。` +
+      `ADX 只表示趨勢強弱、不表示方向；${q.adx >= 25 ? "ADX 偏高，趨勢力道較明確" : q.adx >= 20 ? "ADX 中等，趨勢正在形成" : "ADX 偏低，盤整中交叉容易是假訊號，要小心"}。</p>` +
+      `<p>上方技術圖線圖3已顯示 DMI（+DI/-DI/ADX），可左右拖曳看交叉前後線型。DMI 為落後指標，非買賣建議、不保證獲利。</p></div>`;
+  }
+  if (typeof setForceDmi === "function") setForceDmi(true);
+  openStockTechnical(btn.dataset.code, btn.dataset.name);
+});
 
 let indAdded = new Set();
 function sourceBadge(r) {
@@ -697,6 +864,65 @@ document.getElementById("ind-date-select").addEventListener("change", (e) => {
   renderIndicators(false);
 });
 
+/* 移出重複核對：依移出類別歸類分開（OBV/布林下/布林上不要混同一名單），
+   預設收合只露各類檔數，當前分頁的類別排最前並預設展開；展開狀態保留。 */
+const DUP_CATS = [
+  { key: "obv_uptrend", label: "OBV 移出重複", tab: "obv" },
+  { key: "bollinger_lower", label: "布林下移出重複", tab: "lower" },
+  { key: "bollinger_upper", label: "布林上移出重複", tab: "upper" },
+];
+let dupOpenState = {}; // catKey -> true/false，使用者手動展開/收合後保留
+function dupCategoryRows(dup, catKey) {
+  // 該類別內移出 >=2 次者；次數由累計 events 緊湊字串解析
+  const rows = [];
+  for (const x of dup.cumulative_30d || []) {
+    const events = String(x.events || "").split(",").filter(Boolean);
+    const inCat = events.filter((e) => e.endsWith(":" + catKey)).length;
+    if (inCat >= 2) rows.push({ code: x.code, name: x.name, count: inCat, total: x.count });
+  }
+  return rows.sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
+}
+function renderDupSummary(dup) {
+  if (!dup) return "";
+  const cats = DUP_CATS.map((c) => ({ ...c, rows: dupCategoryRows(dup, c.key) }));
+  cats.sort((a, b) => (b.tab === currentTab) - (a.tab === currentTab));
+  const sameDay = dup.same_day || [];
+  let html = `<div class="dup-box"><div class="dup-overview">移出重複核對（近 ${dup.retention_days} 天、紀錄 ${dup.records_days} 天）` +
+    `｜當日跨類別重複 ${sameDay.length} 檔` +
+    (sameDay.length ? `：${sameDay.map((x) => `${esc(x.code)} ${esc(x.name)}（${x.category_labels.map(esc).join("＋")}）`).join("；")}` : "") +
+    `</div>`;
+  for (const c of cats) {
+    const open = c.key in dupOpenState ? dupOpenState[c.key] : c.tab === currentTab;
+    html += `<div class="dup-cat"><button type="button" class="dup-cat-btn" data-dup-cat="${c.key}" aria-expanded="${open}">` +
+      `<span>${c.label}（${c.rows.length} 檔）</span><span class="dup-arrow">${open ? "收合 ▴" : "展開 ▾"}</span></button>`;
+    if (open) {
+      if (!c.rows.length) {
+        html += `<div class="notes"><p>近 ${dup.retention_days} 天此類別無重複移出 2 次以上。</p></div>`;
+      } else {
+        let lastBucket = "";
+        for (const r of c.rows) {
+          const bucket = r.count >= 4 ? "4 次以上" : r.count === 3 ? "3 次" : "2 次";
+          if (bucket !== lastBucket) { html += `<div class="dup-subhead">${bucket}</div>`; lastBucket = bucket; }
+          html += `<button type="button" class="dup-item" data-code="${esc(r.code)}" data-name="${esc(r.name)}" title="點選看技術分析">` +
+            `<span class="dup-name">${esc(r.code)} ${esc(r.name)}</span>` +
+            `<span class="dup-meta">此類 ${r.count} 次${r.total !== r.count ? `／總 ${r.total} 次` : ""}</span></button>`;
+        }
+      }
+    }
+    html += `</div>`;
+  }
+  return html + `</div>`;
+}
+document.getElementById("ind-removed").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-dup-cat]");
+  if (!btn) return;
+  const key = btn.dataset.dupCat;
+  const cur = key in dupOpenState ? dupOpenState[key]
+    : DUP_CATS.find((c) => c.key === key).tab === currentTab;
+  dupOpenState[key] = !cur;
+  renderIndicators(false);
+});
+
 async function renderIndicators(forceLive) {
   loadIndDateOptions();
   const view = VIEWS[currentTab];
@@ -730,13 +956,7 @@ async function renderIndicators(forceLive) {
       : `<tr><td colspan="${view.head.length}">沒有符合搜尋的股票。</td></tr>`;
     const removedRows = ((data.removed || {})[view.key]) || null;
     const dup = data.removed_duplicates || null;
-    const dupSummary = dup
-      ? `<div class="notes"><p>移出重複核對：當日跨類別重複 ${dup.same_day.length} 檔` +
-        (dup.same_day.length ? `（${dup.same_day.map((x) => `${esc(x.code)} ${esc(x.name)} ${x.count} 次：${x.category_labels.map(esc).join("＋")}`).join("；")}）` : "") +
-        `｜近 ${dup.retention_days} 天累計移出 ≥2 次 ${dup.cumulative_30d.length} 檔` +
-        (dup.cumulative_30d.length ? `（${dup.cumulative_30d.map((x) => `${esc(x.code)} ${esc(x.name)} ${x.count} 次`).join("；")}）` : "") +
-        `（目前移出紀錄 ${dup.records_days} 天）</p></div>`
-      : "";
+    const dupSummary = renderDupSummary(dup);
     document.getElementById("ind-removed").innerHTML = dupSummary + (removedRows === null
       ? `<div class="notes"><p>${view.title}：此日期為首份紀錄，無移出紀錄。</p></div>`
       : `<h3 style="margin:16px 0 8px">${view.title} 今日移出（${removedRows.length} 檔${data.compared_to ? `，與 ${esc(data.compared_to)} 名單比對` : ""}）</h3>` +
@@ -940,6 +1160,7 @@ function startLookup(code, label, scrollToTech) {
   document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
   document.getElementById("lookup-result").innerHTML =
     `<div class="tech-card" style="min-height:200px"><div class="tech-title">個股資訊</div><div class="tech-meta">載入 ${esc(label || code)} 報價與K線中…</div></div>`;
+  document.getElementById("lookup-dmi-note").innerHTML = pendingDmiNote || "";
   loadLookup(code).catch(() => {});
   loadTechnical(code); /* 同步先顯示技術分析載入狀態 */
   /* 點下去就平滑定位到技術分析區，不用自己往下滑找 */
@@ -1024,26 +1245,42 @@ lookupSuggestions.addEventListener("click", (e) => {
   selectSuggestion(btn.dataset.code, btn.dataset.name);
 });
 
+const TREND_SUBS = ["obv", "lower", "upper", "dmi"];
+let trendSub = "obv";
+const trendScroll = {};
 function activateTab(tab, focusLookup) {
+  if (tab === "trend") tab = trendSub;
   currentTab = tab;
+  if (TREND_SUBS.includes(tab)) trendSub = tab;
   document.querySelectorAll("#tabs button").forEach((b) =>
-    b.classList.toggle("active", b.dataset.tab === tab));
+    b.classList.toggle("active", b.dataset.tab === tab ||
+      (b.dataset.tab === "trend" && TREND_SUBS.includes(tab))));
   const isLarge = tab === "large";
   const isLookup = tab === "lookup";
   const isList = tab === "list";
   const isAlerts = tab === "alerts";
   const isWatch = tab === "watch";
+  const isDaytrade = tab === "daytrade";
+  const isDmi = tab === "dmi";
+  const isInd = ["obv", "lower", "upper"].includes(tab);
   document.getElementById("panel-large").hidden = !isLarge;
   document.getElementById("panel-watch").hidden = !isWatch;
   document.getElementById("watch-pencil").hidden = !isWatch;
   document.getElementById("panel-lookup").hidden = !isLookup;
   document.getElementById("panel-list").hidden = !isList;
   document.getElementById("panel-alerts").hidden = !isAlerts;
-  document.getElementById("panel-indicators").hidden = isLarge || isLookup || isList || isAlerts || isWatch;
-  document.getElementById("search").hidden = isLarge || isLookup || isList || isAlerts || isWatch;
+  document.getElementById("panel-daytrade").hidden = !isDaytrade;
+  document.getElementById("panel-dmi").hidden = !isDmi;
+  document.getElementById("panel-indicators").hidden = !isInd;
+  document.getElementById("panel-trendbar").hidden = !(isInd || isDmi);
+  document.querySelectorAll("#trend-subtabs button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.trend === tab));
+  document.getElementById("search").hidden = !isInd;
   if (isAlerts) initAlertsTab();
   if (isList) initStockList();
-  if (!isLarge && !isLookup && !isList && !isAlerts && !isWatch) renderIndicators();
+  if (isInd) renderIndicators();
+  if (isDaytrade) loadDaytrade();
+  if (isDmi) loadDmi();
   if (isWatch) loadWatchlist();
   if (isLookup) {
     loadStockIndex().catch(() => {});
@@ -1066,10 +1303,27 @@ document.addEventListener("focusout", () => {
 document.getElementById("tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-tab]");
   if (!btn) return;
+  if (TREND_SUBS.includes(currentTab)) trendScroll[currentTab] = window.scrollY;
   activateTab(btn.dataset.tab, true);
+  if (btn.dataset.tab === "trend") {
+    const y = trendScroll[trendSub] || 0;
+    setTimeout(() => { if (TREND_SUBS.includes(currentTab)) window.scrollTo(0, y); }, 60);
+  }
+});
+document.getElementById("trend-subtabs").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-trend]");
+  if (!btn || btn.dataset.trend === currentTab) return;
+  trendScroll[currentTab] = window.scrollY;
+  activateTab(btn.dataset.trend, false);
+  const y = trendScroll[btn.dataset.trend] || 0;
+  setTimeout(() => { if (currentTab === btn.dataset.trend) window.scrollTo(0, y); }, 60);
 });
 /* 其他分頁點任一檔：直接切到個股查詢並定位技術分析。用 click，滑動清單不誤觸 */
 function openStockTechnical(code, name) {
+  if (currentTab !== "dmi") {
+    pendingDmiNote = "";
+    if (typeof setForceDmi === "function") setForceDmi(false);
+  }
   returnTab = currentTab;
   returnScrollY = window.scrollY;
   returnHistoryDate = indHistoryDate;
@@ -1160,7 +1414,7 @@ document.getElementById("stock-list").addEventListener("click", (e) => {
    歷史日期選擇與捲動位置，不跳到查詢或列表、不捲到頂 */
 document.getElementById("lookup-result").addEventListener("click", (e) => {
   if (!e.target.closest("#si-back")) return;
-  const validTabs = ["large", "watch", "obv", "lower", "upper", "list", "lookup", "alerts"];
+  const validTabs = ["large", "watch", "obv", "lower", "upper", "daytrade", "dmi", "list", "lookup", "alerts"];
   const backTab = validTabs.includes(returnTab) ? returnTab : "list";
   const y = returnScrollY;
   indHistoryDate = returnHistoryDate;
@@ -1441,11 +1695,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.3"></script>
+<script src="/kchart.js?v=2026-12-15.4"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.3";
+const APP_VERSION = "2026-12-15.4";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;

@@ -155,11 +155,13 @@ function computeIndicator(id,params,flag,candles){
   }
 }
 let kComputed=null;
+let kForceDmi=false; /* 從 DMI 分頁點入時，線圖3強制顯示 DMI（不改使用者設定） */
+function setForceDmi(v){kForceDmi=!!v;}
 function computeAllIndicators(){
   if(!kCandles.length){kComputed=null;return;}
-  kComputed=indSettings.panels.map(panel=>{
+  kComputed=indSettings.panels.map((panel,pi)=>{
     const out={};
-    for(const item of panel.items)if(item.on&&item.id!=="kline")
+    for(const item of panel.items)if((item.on||(kForceDmi&&pi===2&&item.id==="dmi"))&&item.id!=="kline")
       out[item.id]=computeIndicator(item.id,item.params,item.flag,kCandles);
     return out;});
 }
@@ -176,7 +178,7 @@ function kValText(panelIdx,idx){
   if(!kComputed)return"";
   const panel=indSettings.panels[panelIdx],parts=[];
   for(const item of panel.items){
-    if(!item.on)continue;
+    if(!item.on&&!(kForceDmi&&panelIdx===2&&item.id==="dmi"))continue;
     if(item.id==="kline")continue;
     const comp=kComputed[panelIdx][item.id];if(!comp)continue;
     if(comp.bars)parts.push(`<span style="color:#e8edf5">${comp.barName}: ${fmt(comp.bars[idx]===null?null:Math.round(comp.bars[idx]*100)/100)}</span>`);
@@ -209,7 +211,7 @@ function renderStockInfo(){
   const ohlc=(label,key)=>sel?cell(label,fmt(sel[key])+kArrow(sel[key],prev?prev.close:null),kCls(sel[key],prev?prev.close:null)):cell(label,"—");
   computeAllIndicators();
   const panelsHtml=[0,1,2].map(pi=>{
-    if(pi>0&&!indSettings.panels[pi].enabled)return"";
+    if(pi>0&&!indSettings.panels[pi].enabled&&!(kForceDmi&&pi===2))return"";
     return `<div class="k-panel"><div class="k-values" id="k-values-${pi}">${kCandles.length?kValText(pi,idx):""}</div>
       <canvas class="k-canvas ${pi===0?"k-main":"k-sub"}" id="k-canvas-${pi}"></canvas></div>`;
   }).join("");
@@ -350,7 +352,7 @@ function drawKCharts(){
   const{start,end}=kVisibleRange(),count=end-start;
   const selIdx=kSelIdx();
   for(let pi=0;pi<3;pi++){
-    if(pi>0&&!indSettings.panels[pi].enabled)continue;
+    if(pi>0&&!indSettings.panels[pi].enabled&&!(kForceDmi&&pi===2))continue;
     const canvas=document.getElementById("k-canvas-"+pi);
     if(!canvas)continue;
     const dpr=window.devicePixelRatio||1,W=canvas.clientWidth,H=canvas.clientHeight;
@@ -363,7 +365,7 @@ function drawKCharts(){
     const bw=Math.max(1,plotW/count*0.65);
     ctx.font="11px sans-serif";
     const panel=indSettings.panels[pi];
-    const comps=panel.items.filter(it=>it.on&&it.id!=="kline")
+    const comps=panel.items.filter(it=>(it.on||(kForceDmi&&pi===2&&it.id==="dmi"))&&it.id!=="kline")
       .map(it=>kComputed[pi][it.id]).filter(Boolean);
     let lo=Infinity,hi=-Infinity;
     const consider=v=>{if(v!==null&&v!==undefined&&isFinite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}};
