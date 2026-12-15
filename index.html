@@ -37,6 +37,18 @@
           box-shadow: 0 -4px 18px rgba(0,0,0,.25);
           transition: transform .18s ease; }
   body.kb-open .tabs { transform: translateY(110%); }
+  /* 一鍵置頂：提醒選項上方，捲超過一屏才出現（2026-12-15 使用者要求） */
+  #to-top { position: fixed; right: calc(10px + env(safe-area-inset-right));
+            bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 65;
+            width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15);
+            background: #fff; color: #111; font-size: 22px; font-weight: 700; line-height: 1;
+            box-shadow: 0 4px 14px rgba(0,0,0,.35); cursor: pointer;
+            opacity: 0; pointer-events: none; transform: translateY(8px);
+            transition: opacity .18s ease, transform .18s ease; }
+  #to-top.show { opacity: 1; pointer-events: auto; transform: none; }
+  body.kb-open #to-top { opacity: 0; pointer-events: none; }
+  /* 自選頁鉛筆鈕在同一角落，置頂鈕移到鉛筆上方避免重疊 */
+  body:has(#watch-pencil:not([hidden])) #to-top { bottom: calc(168px + env(safe-area-inset-bottom)); }
   .tabs button { font: inherit; display: flex; flex-direction: column;
                  align-items: center; justify-content: center; gap: 2px;
                  min-height: 56px; min-width: 0; padding: 5px 1px 3px;
@@ -398,6 +410,7 @@
   <button type="button" data-tab="lookup" aria-label="個股查詢" title="個股查詢"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>查詢</span></button>
   <button type="button" data-tab="alerts" aria-label="提醒" title="提醒"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 5-2 6-2 6h16s-2-1-2-6a6 6 0 0 0-6-6ZM10 19a2.2 2.2 0 0 0 4 0"/></svg><span>提醒</span></button>
 </nav>
+<button type="button" id="to-top" aria-label="回到最上方" title="回到最上方">↑</button>
 <input class="search" id="search" type="search" placeholder="搜尋代號或名稱（例：2330、台積電）"
        autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" hidden>
 
@@ -1447,6 +1460,17 @@ document.addEventListener("focusout", () => {
     if (!ae || !ae.matches("input, textarea, select")) document.body.classList.remove("kb-open");
   }, 60);
 });
+
+/* 一鍵置頂：捲超過一屏出現，點按平滑回頂，不重載、保留分頁狀態 */
+(() => {
+  const btn = document.getElementById("to-top");
+  let ticking = false;
+  const update = () => { ticking = false; btn.classList.toggle("show", window.scrollY > window.innerHeight * 0.9); };
+  window.addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
+  window.addEventListener("resize", update);
+  btn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+  update();
+})();
 document.getElementById("tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-tab]");
   if (!btn) return;
@@ -1842,11 +1866,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.15"></script>
+<script src="/kchart.js?v=2026-12-15.16"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.15";
+const APP_VERSION = "2026-12-15.16";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
