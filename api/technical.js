@@ -9,6 +9,7 @@ const CACHE_MS = 10 * 60 * 1000; // 歷史資料快取 10 分鐘保護額度
 const MONTHS = 8; // 抓近 8 個月，確保 >= 120 個交易日算 60 日均線/MACD
 const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]); // MIS tse_ 前綴、分類屬上櫃
 const cache = new Map();
+const { isIndexCode, INDEX_DEFS, fetchIndexDaily, fetchIndexQuote } = require("../lib/indices");
 
 function num(v) {
   if (v === null || v === undefined) return null;
@@ -294,7 +295,9 @@ function compute(candles) {
           : pctB <= 0.01 ? `價格觸及布林下軌（%B=${pctB.toFixed(2)}），短線偏弱，觸及下緣不代表買點。`
           : `價格在布林通道${pctB > 0.5 ? "上半部" : "下半部"}（%B=${pctB.toFixed(2)}），未觸及上下軌。`,
       },
-      obv: { value: obv[last], text: `${obvTrend}。` },
+      obv: { value: obv[last], text: candles.every((c) => !c.volumeLots)
+        ? "此指數歷史資料無成交量欄位，OBV 無法計算（顯示 0，非真值）。"
+        : `${obvTrend}。` },
       rsi: { value: r2(rsiNow),
         text: rsiNow === null ? "資料不足，無法計算 RSI。"
           : rsiNow >= 70 ? `RSI(14)=${rsiNow.toFixed(1)}，進入超買區（≥70），短線漲勢強但過熱風險上升。`
@@ -324,7 +327,16 @@ module.exports = async (req, res) => {
 
     let source = "official";
     let sourceLabel = "證交所／櫃買官方歷史日資料";
-    let got = await fetchOfficial(code).catch(() => null);
+    let got = null;
+    if (isIndexCode(code)) {
+      const idx = await fetchIndexDaily(code).catch(() => null);
+      if (idx) {
+        got = { candles: idx.candles, market: INDEX_DEFS[code].market };
+        sourceLabel = idx.sourceLabel;
+      }
+    } else {
+      got = await fetchOfficial(code).catch(() => null);
+    }
     if (!got) {
       got = await fetchYahooDaily(code).catch(() => null);
       source = "yahoo";
@@ -345,7 +357,18 @@ module.exports = async (req, res) => {
     const intraday = now.getDay() >= 1 && now.getDay() <= 5 && mins >= 540 && mins <= 810;
     let estimated = false;
     let name = "";
-    const quote = await fetchMisQuote(code).catch(() => null);
+    let quote = null;
+    if (isIndexCode(code)) {
+      name = INDEX_DEFS[code].name;
+      if (code !== "TXFUT") {
+        const all = await fetchIndexQuote(code).catch(() => null);
+        const q = all && all.quote;
+        if (q && q.price !== null) quote = { name: q.name, date: q.date, price: q.price,
+          open: q.open, high: q.high, low: q.low, volumeLots: null };
+      }
+    } else {
+      quote = await fetchMisQuote(code).catch(() => null);
+    }
     if (quote) {
       name = quote.name;
       const lastDate = candles[candles.length - 1].date;

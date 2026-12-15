@@ -150,7 +150,7 @@ function computeIndicator(id,params,flag,candles){
         const w=closes.slice(i-n+1,i+1),sd=Math.sqrt(w.reduce((a,b)=>a+(b-mid[i])**2,0)/n);
         up.push(mid[i]+mult*sd);lo.push(mid[i]-mult*sd);});
       return{lines:[line("布林上"+n+","+mult,up,"#4dd0e1"),line("布林中"+n+","+mult,mid,"#4dd0e1"),line("布林下"+n+","+mult,lo,"#4dd0e1")],band:{upper:up,lower:lo}};}
-    case "volume":return{bars:vols,barName:"成交量",unit:"張",intValues:true,lines:params.filter(p=>p>0).map((p,i)=>line("均量"+p,smaArr(vols,p),C[i%3]))};
+    case "volume":return{bars:vols,barName:"成交量",unit:(typeof kMeta!=="undefined"&&kMeta&&kMeta.volumeUnit)||"張",intValues:true,lines:params.filter(p=>p>0).map((p,i)=>line("均量"+p,smaArr(vols,p),C[i%3]))};
     case "macd":{const[f,s,sig]=params;const ef=emaArr(closes,f),es=emaArr(closes,s);
       const dif=closes.map((_,i)=>ef[i]!==null&&es[i]!==null?ef[i]-es[i]:null);
       const vals=dif.filter(v=>v!==null),deaV=emaArr(vals,sig),dea=new Array(closes.length).fill(null);
@@ -282,7 +282,7 @@ function renderStockInfo(){
       <div class="k-info-grid">
         ${cell("日期",sel?esc(sel.date):"—")}${ohlc("開","open")}${ohlc("低","low")}
         <button type="button" class="k-icon-btn" id="k-gear" aria-label="技術指標設定">⚙</button>
-        ${cell("量",sel?fmt(sel.volumeLots)+" 張"+kArrow(sel.volumeLots,prev?prev.volumeLots:null):"—",sel?kCls(sel.volumeLots,prev?prev.volumeLots:null):"")}
+        ${cell("量",sel&&sel.volumeLots!==null&&sel.volumeLots!==undefined?fmt(sel.volumeLots)+" "+((kMeta&&kMeta.volumeUnit)||"張")+kArrow(sel.volumeLots,prev?prev.volumeLots:null):"—",sel?kCls(sel.volumeLots,prev?prev.volumeLots:null):"")}
         ${ohlc("高","high")}${ohlc("收","close")}
         <button type="button" class="k-icon-btn" id="k-full" aria-label="全螢幕">⛶</button>
       </div>
@@ -401,7 +401,7 @@ function updateKCrosshair(){
     set(0,sel.date,"");
     set(1,fmt(sel.open)+kArrow(sel.open,prev?prev.close:null),kCls(sel.open,prev?prev.close:null));
     set(2,fmt(sel.low)+kArrow(sel.low,prev?prev.close:null),kCls(sel.low,prev?prev.close:null));
-    set(3,fmt(sel.volumeLots)+" 張"+kArrow(sel.volumeLots,prev?prev.volumeLots:null),kCls(sel.volumeLots,prev?prev.volumeLots:null));
+    set(3,sel.volumeLots===null||sel.volumeLots===undefined?"—":fmt(sel.volumeLots)+" "+((kMeta&&kMeta.volumeUnit)||"張")+kArrow(sel.volumeLots,prev?prev.volumeLots:null),kCls(sel.volumeLots,prev?prev.volumeLots:null));
     set(4,fmt(sel.high)+kArrow(sel.high,prev?prev.close:null),kCls(sel.high,prev?prev.close:null));
     set(5,fmt(sel.close)+kArrow(sel.close,prev?prev.close:null),kCls(sel.close,prev?prev.close:null));
   }

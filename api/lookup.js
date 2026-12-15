@@ -7,6 +7,7 @@
 // Yahoo 備援沒有最新一筆張數（lastLots 為 null），總量口徑與 MIS 略有差異。
 
 const THRESHOLD_LOTS = 300;
+const { isIndexCode, fetchIndexQuote } = require("../lib/indices");
 const CACHE_MS = 12000; // 短快取保護證交所/Yahoo 額度
 
 // 已知在 MIS 是 tse_ 前綴、但市場分類屬上櫃
@@ -162,6 +163,20 @@ module.exports = async (req, res) => {
       return;
     }
 
+    if (isIndexCode(code)) {
+      const all = await fetchIndexQuote(code);
+      if (!all.quote) {
+        res.status(502).json({ error: `${code} 指數資料未取得，請稍後再試。` });
+        return;
+      }
+      res.setHeader("Cache-Control", "s-maxage=12, stale-while-revalidate=30");
+      res.status(200).json({
+        updatedAt: all.updatedAt, thresholdLots: THRESHOLD_LOTS,
+        intraday: all.intraday, marketStatus: all.marketStatus,
+        quote: all.quote, note: all.note,
+      });
+      return;
+    }
     const fresh = String((req.query && req.query.fresh) || "") === "1";
     const hit = cache.get(code);
     if (!fresh && hit && Date.now() - hit.at < CACHE_MS) {

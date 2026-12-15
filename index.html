@@ -26,6 +26,19 @@
   h1 { font-size: 1.3rem; margin: 0 0 4px; white-space: nowrap; }
   .app-version { font-size: .78rem; font-weight: 500; color: #888; margin-left: 8px; vertical-align: middle; white-space: nowrap; }
   .meta { color: #888; font-size: .9rem; margin-bottom: 12px; }
+  /* 首頁指數列：加權／上櫃／台指近全三格，點入技術分析（2026-12-16 使用者要求） */
+  .idx-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 6px; }
+  .idx-card { font: inherit; text-align: center; padding: 10px 4px 8px; border-radius: 12px;
+              border: 1px solid rgba(128,128,128,.35); background: #0d1420; color: #e8edf5;
+              cursor: pointer; min-height: 88px; min-width: 0; }
+  .idx-card:active { background: #16233a; }
+  .idx-name { font-size: .95rem; font-weight: 700; white-space: nowrap; }
+  .idx-price { font-size: 1.18rem; font-weight: 800; line-height: 1.25; white-space: nowrap; }
+  .idx-chg { font-size: .82rem; font-weight: 700; white-space: nowrap; }
+  .idx-sub { font-size: .72rem; color: #8fa3ba; white-space: nowrap; overflow: hidden; }
+  .idx-card .up { color: #ff5252; } .idx-card .down { color: #2ee66b; }
+  .idx-status { color: #888; font-size: .82rem; margin-bottom: 12px; }
+
   .summary { font-weight: 600; margin-bottom: 12px; }
   /* 底部固定分頁列（2026-12-14 改版，像原生 App 點選切換） */
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
@@ -408,6 +421,13 @@
 <h1>CK誌台股天書<span class="app-version" id="app-version"></span></h1>
 <div class="meta">台股大單監控（單筆 300 張以上）｜監控 38 檔權值／上櫃熱門股（已排除 ETF 與銀行/金控股，市值超過 100 億元才編入），每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
 
+<div class="idx-row" id="idx-row" aria-label="指數">
+  <button type="button" class="idx-card" data-idx="TAIEX" data-name="加權指數"><div class="idx-name">加權指數</div><div class="idx-price">載入中…</div><div class="idx-chg"></div><div class="idx-sub"></div></button>
+  <button type="button" class="idx-card" data-idx="OTCIX" data-name="上櫃指數"><div class="idx-name">上櫃指數</div><div class="idx-price">載入中…</div><div class="idx-chg"></div><div class="idx-sub"></div></button>
+  <button type="button" class="idx-card" data-idx="TXFUT" data-name="台指近全"><div class="idx-name">台指近全</div><div class="idx-price">載入中…</div><div class="idx-chg"></div><div class="idx-sub">盤後資料</div></button>
+</div>
+<div class="idx-status" id="idx-status">指數載入中…點任一格看技術分析</div>
+
 <div class="install-hint" id="install-hint" hidden>
   <span>想像 app 一樣打開？在 Safari 點「分享」→「加入主畫面」，之後從主畫面圖示打開就是全螢幕。</span>
   <button type="button" id="install-hint-close" aria-label="關閉提示">&times;</button>
@@ -690,6 +710,46 @@ async function load() {
 }
 let currentTab = "large";
 load();
+/* 首頁指數列：加權／上櫃 MIS 即時、台指近全期交所盤後（非即時，標時段） */
+async function loadIndices() {
+  try {
+    const r = await fetch("/api/indices");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    for (const q of d.quotes || []) {
+      const card = document.querySelector(`.idx-card[data-idx="${q.code}"]`);
+      if (!card) continue;
+      const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
+      const arrow = q.change > 0 ? "▲" : q.change < 0 ? "▼" : "";
+      const dec = q.code === "TXFUT" ? 0 : 2;
+      card.querySelector(".idx-price").innerHTML = q.available && q.price !== null
+        ? `<span class="${cls}">${q.price.toLocaleString("zh-TW", { minimumFractionDigits: dec, maximumFractionDigits: dec })}</span>`
+        : "資料未取得";
+      card.querySelector(".idx-chg").innerHTML = q.available && q.change !== null
+        ? `<span class="${cls}">${arrow}${Math.abs(q.change).toLocaleString("zh-TW", { minimumFractionDigits: dec, maximumFractionDigits: dec })} (${Math.abs(q.changePct).toFixed(2)}%)</span>`
+        : "";
+      card.querySelector(".idx-sub").textContent = !q.available ? "稍後自動重試"
+        : q.code === "TXFUT" ? `${q.date} ${q.sessionLabel}・盤後非即時`
+        : `${q.date} ${q.time || ""}`;
+      card.dataset.name = q.name;
+    }
+    const when = new Date(d.updatedAt).toLocaleTimeString("zh-TW", { hour12: false });
+    document.getElementById("idx-status").textContent =
+      `指數更新 ${when}｜${d.marketStatus}｜點任一格看技術分析（台指近全為期交所盤後資料、非即時）`;
+  } catch (e) {
+    document.getElementById("idx-status").textContent =
+      `指數載入失敗：${e.message}，30 秒後自動重試`;
+  }
+}
+loadIndices();
+setInterval(loadIndices, 30000);
+document.getElementById("idx-row").addEventListener("click", (e) => {
+  const card = e.target.closest(".idx-card[data-idx]");
+  if (!card) return;
+  openStockTechnical(card.dataset.idx, card.dataset.name,
+    { label: card.dataset.name.replace(/（\d+）/, ""), cls: "src-obv" });
+});
+
 setInterval(() => { if (currentTab === "large") load(); }, 30000);
 
 /* OBV / 布林通道盤後篩選 */
@@ -1904,11 +1964,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.18"></script>
+<script src="/kchart.js?v=2026-12-15.19"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.18";
+const APP_VERSION = "2026-12-15.19";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

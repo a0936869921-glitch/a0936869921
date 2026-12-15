@@ -5,6 +5,7 @@
 // 本檔案不包含任何金鑰/token。僅供資料判定參考，非投資建議。
 
 const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]);
+const { isIndexCode, INDEX_DEFS, fetchIndexDaily, fetchIndexMinute, fetchIndexQuote } = require("../lib/indices");
 const MONTHS = 13;
 const cache = new Map();
 const MINUTE = {
@@ -208,6 +209,76 @@ module.exports = async (req, res) => {
     const mins = now.getHours() * 60 + now.getMinutes();
     const intraday = now.getDay() >= 1 && now.getDay() <= 5 && mins >= 540 && mins <= 810;
     let candles, market, source, sourceLabel, name = "", estimated = false;
+    let volumeUnit = "張";
+
+    if (isIndexCode(code)) {
+      name = INDEX_DEFS[code].name;
+      market = INDEX_DEFS[code].market;
+      if (isMinute) {
+        const got = await fetchIndexMinute(code, period).catch(() => null);
+        if (!got) {
+          res.status(502).json({ error: `${name} ${MINUTE[period].label}線無免註冊免金鑰來源，該週期無資料，請改看日線。` });
+          return;
+        }
+        candles = got.candles; source = "yahoo"; sourceLabel = got.sourceLabel;
+        volumeUnit = got.volumeUnit; estimated = intraday;
+      } else {
+        const baseKey = code + ":dailybase";
+        const baseHit = cache.get(baseKey);
+        let got;
+        if (!fresh && baseHit && Date.now() - baseHit.at < 10 * 60 * 1000) got = baseHit.got;
+        else {
+          got = await fetchIndexDaily(code).catch(() => null);
+          if (got) cache.set(baseKey, { at: Date.now(), got });
+        }
+        if (!got) {
+          res.status(502).json({ error: `${name} 歷史資料未取得，請稍後再試。` });
+          return;
+        }
+        source = "official"; sourceLabel = got.sourceLabel; volumeUnit = got.volumeUnit;
+        const byDate = new Map(got.candles.map((c) => [c.date, { ...c }]));
+        candles = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+        // 加權/上櫃盤中即時價納入當日估算；台指近全為盤後資料不混入
+        if (code !== "TXFUT") {
+          const all = await fetchIndexQuote(code).catch(() => null);
+          const q = all && all.quote;
+          if (q && q.price !== null && q.date) {
+            const lastDate = candles[candles.length - 1].date;
+            if (q.date > lastDate) {
+              candles.push({ date: q.date, open: q.open ?? q.price,
+                high: q.high ?? q.price, low: q.low ?? q.price,
+                close: q.price, volumeLots: null });
+              estimated = intraday;
+            } else if (q.date === lastDate && intraday) {
+              const c = candles[candles.length - 1];
+              c.close = q.price;
+              c.high = Math.max(c.high ?? q.price, q.high ?? q.price);
+              c.low = Math.min(c.low ?? q.price, q.low ?? q.price);
+              estimated = true;
+            }
+          }
+        }
+        candles = aggregate(candles, period);
+        if (period !== "d") sourceLabel += `，${PERIOD_LABEL[period]}由日線聚合`;
+      }
+      const payload = {
+        code, name, market, period,
+        periodLabel: isMinute ? MINUTE[period].label + "線" : PERIOD_LABEL[period],
+        source, sourceLabel, intraday, estimated, volumeUnit,
+        statusLabel: code === "TXFUT" ? "期交所盤後資料（非即時）"
+          : estimated ? "盤中估算（最後一根含即時價）" : "以最後收盤為準",
+        asOf: candles.length ? candles[candles.length - 1].date : null,
+        candles,
+        disclaimer: "技術指標為落後指標，僅供資料判定參考，非投資建議、不保證獲利。",
+        updatedAt: new Date().toISOString(),
+      };
+      cache.set(key, { at: Date.now(), payload });
+      res.setHeader("Cache-Control", fresh ? "no-store" :
+        isMinute ? "public, s-maxage=60, stale-while-revalidate=120"
+                 : "public, s-maxage=600, stale-while-revalidate=600");
+      res.status(200).json(payload);
+      return;
+    }
 
     if (isMinute) {
       const cfg = MINUTE[period];
