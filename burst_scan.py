@@ -5,10 +5,17 @@
   股票清單沿用 volume_surge_baseline.json（每日自動更新）。
 - 頻率：由 hook 每 60 秒輪詢一次（週一至週五 09:00-13:30 台北時間），
   無命中安靜；命中才喚醒 agent 通知。
-- 資料：證交所 MIS 批次（80 檔/批、5 路並行、失敗批次只重試 1 次）。
+- 資料：證交所 MIS 批次（80 檔/批、開盤 6 路/其餘 4 路並行）。
+  整輪有時間預算（2026-12-15 修復開盤晚報）：開盤 MIS 38 秒、Yahoo 到
+  第 46 秒、Fugle 到第 50 秒、補價到第 56 秒為止，超時用已取得資料先
+  判定並標缺漏，不讓單批逾時/重試拖住整輪（舊版一輪可跑逾 2 分鐘被
+  hook timeout 殺掉、lock 跳過後續輪次，第一份排行拖到 09:13）。
   MIS 缺漏且昨日量 >= 200 張的股票，用 Yahoo Finance 備援補累積量/價格
-  （免註冊免 key，單輪上限 60 次、4 路並行，依昨日量優先），標 source=yahoo。
+  （免註冊免 key，開盤上限 40 次/其餘 60 次、4 路並行），標 source=yahoo。
   Yahoo 是逐檔請求，只補缺漏、不當主來源；補不完的計入 missing 並註明。
+- 排除：銀行/證券等金融保險業（官方產業別 17，含金控/保險/期貨/票券，
+  名單 financial_excluded.json 由官方公司資料產生、每週更新）不進排行，
+  判定前排除、後名遞補；取樣序列仍保留。
 - 計算：保存每檔當日累積量時間序列（state，跨日重置、只留最近 45 分鐘）。
   1 分鐘量 = 最近約 1 分鐘累積量差；5 分鐘量 = 最近約 5 分鐘差。
   爆量：1分量 >= 前20分鐘平均1分量 x3 且 >=100張；
@@ -31,7 +38,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +61,10 @@ MIN_HISTORY_SECS = 3 * 60   # 序列跨度不足不判定（開盤初期用可�
 MISSING_DEGRADE_RATIO = 0.30
 QUOTA_WARN_COOLDOWN = 30 * 60
 FUGLE_MAX_PER_RUN = 20  # 第三層備援上限（免費60次/分，保留給大單逐筆確認）
+EXCLUDED_PATH = os.path.join(BASE_DIR, "financial_excluded.json")
+# 整輪時間預算（秒，自本輪開始）：開盤每分鐘一輪，必須 <60 秒收尾
+BUDGET_OPENING = {"mis": 38, "yahoo": 46, "fugle": 50, "price": 56}
+BUDGET_NORMAL = {"mis": 50, "yahoo": 70, "fugle": 80, "price": 90}
 
 sys.path.insert(0, BASE_DIR)
 from volume_surge_scan import load_baseline  # noqa: E402
@@ -66,20 +77,23 @@ def http_get(url, timeout=10):
         return r.read().decode("utf-8")
 
 
-def fetch_mis_batch(batch, attempts=3):
+def fetch_mis_batch(batch, attempts=2, timeout=7, deadline_mono=None):
     """回傳 (msgArray or None, http_status or None)。
 
-    2026-12-14 改善：舊版 8 並行 + timeout 5 秒，MIS 慢/502 時整批失敗
-    （11:20/11:40 全 25 批失敗、MIS 0 檔），而 volume_surge 用
-    5 並行 + timeout 15 秒 + 每批重試 3 次同時間 missing 0。
-    改為 timeout 12 秒、502/逾時退避重試（1s/2s），403/429 限流不重試。
+    2026-12-15 開盤速度修復：舊版 timeout 12 秒 x 重試 3 次 + 失敗批
+    補打，MIS 開盤尖峰整批逾時時一輪可跑逾 2 分鐘（被 hook 120 秒
+    timeout 殺掉、該輪資料全失，lock 又跳過後續輪次）。
+    改為短 timeout、最多 2 次、且受整輪 deadline 約束；403/429 不重試。
     """
     ex_ch = "|".join(f"{ex}_{code}.tw" for ex, code in batch)
     url = f"https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch={ex_ch}&json=1&delay=0"
     last_status = None
     for attempt in range(attempts):
+        remain = (deadline_mono - time.monotonic()) if deadline_mono else timeout
+        if remain < 1:
+            return None, last_status
         try:
-            data = json.loads(http_get(url, timeout=12))
+            data = json.loads(http_get(url, timeout=max(1.0, min(timeout, remain))))
             return data.get("msgArray", []), 200
         except urllib.error.HTTPError as e:
             last_status = e.code
@@ -88,45 +102,77 @@ def fetch_mis_batch(batch, attempts=3):
         except Exception:
             last_status = None
         if attempt < attempts - 1:
-            time.sleep((attempt + 1) + random.uniform(0, 0.5))
+            nap = 0.5 + random.uniform(0, 0.4)
+            if deadline_mono:
+                nap = min(nap, max(0.0, deadline_mono - time.monotonic() - 1))
+            if nap > 0:
+                time.sleep(nap)
     return None, last_status
 
 
-def fetch_mis(items):
+def fetch_mis(items, opening, deadline_mono):
+    """回傳 (msgs, failed_batch_count, statuses, stats)。deadline 到先回已取得。"""
     batches = [items[i:i + 80] for i in range(0, len(items), 80)]
     out, statuses, failed_batches = [], [], []
-    # 4 路並行（舊版 8 路易觸發 MIS 502），批次啟動錯開 0.15 秒
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        futures = []
+    # MIS 單批延遲開盤可達 8-15 秒且與批大小弱相關，並行是主要槓桿；
+    # 開盤 8 路 + 單次嘗試（失敗批靠 deadline 內補打），避免重試占住 worker
+    workers = 8 if opening else 6
+    timeout = 9 if opening else 12
+    attempts = 1 if opening else 2
+    pool = ThreadPoolExecutor(max_workers=workers)
+    futures = {}
+    try:
         for batch in batches:
-            futures.append(pool.submit(fetch_mis_batch, batch))
-            time.sleep(0.15 + random.uniform(0, 0.1))
-        for batch, fut in zip(batches, futures):
-            msgs, status = fut.result()
-            if msgs is None:
-                failed_batches.append(batch)
-                if status:
-                    statuses.append(status)
-            else:
-                out.extend(msgs)
-    # 失敗批次（非限流）低並行補打一輪，不設批數上限：
-    # 部分成功保留已取得，補打只打缺的批次
-    if failed_batches and not any(s in (403, 429) for s in statuses):
-        time.sleep(2)
-        still = []
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            for batch, (msgs, status) in zip(
-                    failed_batches,
-                    pool.map(lambda b: fetch_mis_batch(b, attempts=2),
-                             failed_batches)):
+            fut = pool.submit(fetch_mis_batch, batch, attempts, timeout, deadline_mono)
+            futures[fut] = batch
+            time.sleep(0.03 + random.uniform(0, 0.04))  # 錯峰抖動
+        try:
+            for fut in as_completed(futures,
+                                    timeout=max(0.0, deadline_mono - time.monotonic())):
+                msgs, status = fut.result()
                 if msgs is None:
-                    still.append(batch)
+                    failed_batches.append(futures[fut])
                     if status:
                         statuses.append(status)
                 else:
                     out.extend(msgs)
+        except TimeoutError:
+            for fut, batch in futures.items():
+                if not fut.done():
+                    failed_batches.append(batch)
+                    fut.cancel()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    # 失敗批次補打：只在時間還夠、批數不多、非限流時，避免拖住整輪
+    remain = deadline_mono - time.monotonic()
+    if failed_batches and remain > 8 and len(failed_batches) <= 8 \
+            and not any(s in (403, 429) for s in statuses):
+        time.sleep(0.5)
+        still = []
+        pool = ThreadPoolExecutor(max_workers=2)
+        futs = {pool.submit(fetch_mis_batch, b, 1, 6, deadline_mono): b
+                for b in failed_batches}
+        try:
+            for fut in as_completed(futs, timeout=max(0.0, deadline_mono - time.monotonic())):
+                msgs, status = fut.result()
+                if msgs is None:
+                    still.append(futs[fut])
+                    if status:
+                        statuses.append(status)
+                else:
+                    out.extend(msgs)
+        except TimeoutError:
+            still.extend(b for f, b in futs.items() if not f.done())
+            for f in futs:
+                f.cancel()
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
         failed_batches = still
-    return out, len(failed_batches), statuses
+    stats = {"batches": len(batches),
+             "completed_batches": len(batches) - len(failed_batches),
+             "deadline_hit": bool(failed_batches)
+             and time.monotonic() >= deadline_mono - 0.5}
+    return out, len(failed_batches), statuses, stats
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -142,7 +188,7 @@ def _to_price(v):
     return p if p > 0 else None
 
 
-def fugle_quote(symbol):
+def fugle_quote(symbol, timeout=6):
     """經 custom.fugle surrogate 認證抓報價（total.tradeVolume 單位: 張）。"""
     sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
     from dynamic_credentials import add_surrogate_to_request, read_json_response
@@ -150,7 +196,7 @@ def fugle_quote(symbol):
     req = urllib.request.Request(url)
     add_surrogate_to_request(req, "custom.fugle", allowed_hosts=["api.fugle.tw"])
     opener = urllib.request.build_opener(urllib.request.ProxyHandler(), _NoRedirect())
-    with opener.open(req, timeout=10) as r:
+    with opener.open(req, timeout=timeout) as r:
         data = read_json_response(r)
     total = (data.get("total") or {}).get("tradeVolume")
     price = _to_price(data.get("lastPrice") or data.get("closePrice"))
@@ -181,7 +227,7 @@ def _apply_price(hit, price, change_pct, source):
     return True
 
 
-def fill_top5_prices(top5):
+def fill_top5_prices(top5, deadline_mono=None):
     """排行前5缺價補價：MIS 已有價直接用；缺者 Fugle quote（≤5次）
     → Yahoo 備援。只補排行名單，不增加全市場抓取負擔。
     MIS 成交價欄 z 常間歇回 '-'（2026-12-14 實測），故需補價。
@@ -200,11 +246,12 @@ def fill_top5_prices(top5):
     # Fugle 先補（逐檔、最多5次，401/403/429 立即停）
     remaining = []
     for h in todo:
-        if stats["fugle_stopped_reason"]:
+        if stats["fugle_stopped_reason"] or (
+                deadline_mono and time.monotonic() >= deadline_mono):
             remaining.append(h)
             continue
         try:
-            q = fugle_quote(h["code"])
+            q = fugle_quote(h["code"], timeout=4)
         except urllib.error.HTTPError as e:
             q = None
             if e.code in (401, 403, 429):
@@ -222,7 +269,8 @@ def fill_top5_prices(top5):
     if remaining:
         quotes, _ = fetch_yahoo_many(
             [(h["code"], h["market"]) for h in remaining],
-            max_requests=len(remaining), max_workers=4, timeout=8)
+            max_requests=len(remaining), max_workers=4, timeout=4,
+            deadline_mono=deadline_mono)
         still = []
         for h in remaining:
             q = quotes.get(h["code"])
@@ -238,19 +286,23 @@ def fill_top5_prices(top5):
     return stats
 
 
-def fetch_fugle_many(codes):
-    """第三層備援。回傳 (quotes, stats)。401/403/429 立即停。"""
+def fetch_fugle_many(codes, deadline_mono=None, cap=FUGLE_MAX_PER_RUN):
+    """第三層備援。回傳 (quotes, stats)。401/403/429 立即停，deadline 到先回。"""
     stats = {"attempted": 0, "succeeded": 0, "failed": 0,
-             "skipped_over_cap": max(0, len(codes) - FUGLE_MAX_PER_RUN),
-             "stopped_reason": None}
-    todo = codes[:FUGLE_MAX_PER_RUN]
+             "skipped_over_cap": max(0, len(codes) - cap),
+             "stopped_reason": None, "deadline_hit": False}
+    todo = codes[:cap]
     quotes = {}
     if not todo:
+        return quotes, stats
+    if deadline_mono and time.monotonic() >= deadline_mono:
+        stats["deadline_hit"] = True
+        stats["skipped_over_cap"] += len(todo)
         return quotes, stats
     # 先單獨打第一檔驗證認證/額度，失敗即停不浪費
     stats["attempted"] += 1
     try:
-        q = fugle_quote(todo[0])
+        q = fugle_quote(todo[0], timeout=4)
         if q and q.get("total_lots") is not None:
             quotes[todo[0]] = q
             stats["succeeded"] += 1
@@ -265,18 +317,27 @@ def fetch_fugle_many(codes):
     except Exception:
         stats["failed"] += 1
     rest = todo[1:]
+    if rest and deadline_mono and time.monotonic() >= deadline_mono:
+        stats["deadline_hit"] = True
+        stats["skipped_over_cap"] += len(rest)
+        rest = []
     if rest:
         stats["attempted"] += len(rest)
         def _one(code):
             try:
-                return code, fugle_quote(code), None
+                return code, fugle_quote(code, timeout=4), None
             except urllib.error.HTTPError as e:
                 return code, None, e.code
             except Exception:
                 return code, None, None
-        # Fugle 額度預留大單逐筆優先：第三層補量降為 2 並行（2026-12-15）
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            for code, q, status in pool.map(_one, rest):
+        # Fugle 額度預留大單逐筆優先：第三層補量 2 並行（2026-12-15）
+        pool = ThreadPoolExecutor(max_workers=2)
+        futs = [pool.submit(_one, c) for c in rest]
+        try:
+            timeout = (max(0.0, deadline_mono - time.monotonic())
+                       if deadline_mono else None)
+            for fut in as_completed(futs, timeout=timeout):
+                code, q, status = fut.result()
                 if q and q.get("total_lots") is not None:
                     quotes[code] = q
                     stats["succeeded"] += 1
@@ -284,7 +345,67 @@ def fetch_fugle_many(codes):
                     stats["failed"] += 1
                     if status in (401, 403, 429):
                         stats["stopped_reason"] = f"http_{status}"
+        except TimeoutError:
+            stats["deadline_hit"] = True
+            stats["failed"] += sum(1 for f in futs if not f.done())
+            for f in futs:
+                f.cancel()
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
     return quotes, stats
+
+
+def load_excluded(today_iso, allow_refresh):
+    """銀行/證券等金融保險業排除名單（官方產業別 17）。
+
+    讀 financial_excluded.json 快取；超過 7 天且非開盤尖峰時嘗試更新
+    （官方檔抓取慢，開盤絕不即時抓）。回傳 (codes set, meta dict)。
+    """
+    cache = None
+    try:
+        with open(EXCLUDED_PATH, "r", encoding="utf-8") as f:
+            cache = json.load(f)
+    except Exception:
+        cache = None
+    stale = True
+    if cache and cache.get("stocks"):
+        try:
+            age = (datetime.strptime(today_iso, "%Y-%m-%d")
+                   - datetime.strptime(cache["as_of"], "%Y-%m-%d")).days
+            stale = age > 7
+        except Exception:
+            stale = True
+    if stale and allow_refresh:
+        try:
+            stocks = []
+            tw = json.loads(http_get(
+                "https://openapi.twse.com.tw/v1/opendata/t187ap03_L", timeout=20))
+            tp = json.loads(http_get(
+                "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O", timeout=20))
+            for r in tw:
+                if r.get("產業別") == "17":
+                    stocks.append({"code": r["公司代號"], "name": r["公司簡稱"],
+                                   "market": "TWSE", "industry_code": "17"})
+            for r in tp:
+                if r.get("SecuritiesIndustryCode") == "17":
+                    stocks.append({"code": r["SecuritiesCompanyCode"],
+                                   "name": r["CompanyAbbreviation"],
+                                   "market": "TPEx", "industry_code": "17"})
+            if len(stocks) >= 20:
+                stocks.sort(key=lambda x: x["code"])
+                cache = {"as_of": today_iso,
+                         "source": "TWSE/TPEx OpenAPI 官方公司基本資料 產業別17",
+                         "industry_code": "17", "count": len(stocks),
+                         "stocks": stocks}
+                with open(EXCLUDED_PATH, "w", encoding="utf-8") as f:
+                    json.dump(cache, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass  # 更新失敗用舊快取，不影響本輪
+    if not cache or not cache.get("stocks"):
+        return set(), {"count": 0, "as_of": None, "source": "unavailable"}
+    return ({s["code"] for s in cache["stocks"]},
+            {"count": len(cache["stocks"]), "as_of": cache.get("as_of"),
+             "source": cache.get("source")})
 
 
 def load_state(path, today_iso):
@@ -322,30 +443,47 @@ def point_at(series, target_ts, source, tol_before, tol_after):
 
 
 def detect(series, now_ts, source):
-    """回傳 dict(vol_1m, vol_5m, ratio_1m, ratio_5m, burst) 或 None（歷史不足）。"""
+    """回傳 dict(vol_1m, vol_5m, ratio_1m, ratio_5m, burst) 或 None（歷史不足）。
+
+    取樣間隔不齊時窗口量依實際間隔正規化並標 window_estimated，
+    不假裝精確 1/5 分鐘；開盤早期 avg_5m 可用 avg_1m x5 推估並標示。
+    """
     if not series:
         return None
     span = now_ts - series[0][0]
     if span < MIN_HISTORY_SECS:
         return None
     cur_lots = series[-1][1]
+    estimated = False
 
-    p1 = point_at(series, now_ts - 60, source, 45, 30)
-    p5 = point_at(series, now_ts - 300, source, 90, 60)
-    vol_1m = max(0.0, cur_lots - p1[1]) if p1 else None
-    vol_5m = max(0.0, cur_lots - p5[1]) if p5 else None
+    p1 = point_at(series, now_ts - 60, source, 50, 40)
+    p5 = point_at(series, now_ts - 300, source, 120, 75)
+    vol_1m = vol_5m = None
+    if p1:
+        dt = now_ts - p1[0]
+        vol_1m = max(0.0, cur_lots - p1[1])
+        if dt and not (50 <= dt <= 75):
+            vol_1m = vol_1m * 60.0 / dt
+            estimated = True
+    if p5:
+        dt = now_ts - p5[0]
+        vol_5m = max(0.0, cur_lots - p5[1])
+        if dt and not (270 <= dt <= 330):
+            vol_5m = vol_5m * 300.0 / dt
+            estimated = True
 
     # 前20分鐘平均1分量：[t-21m, t-1m] 內相鄰點差正規化為每分鐘量
     rates = []
     pts = [p for p in series if p[3] == source and now_ts - 21 * 60 <= p[0] <= now_ts - 55]
     for a, b in zip(pts, pts[1:]):
         dt = b[0] - a[0]
-        if 20 <= dt <= 180 and b[1] >= a[1]:
+        if 20 <= dt <= 240 and b[1] >= a[1]:
             rates.append((b[1] - a[1]) / (dt / 60.0))
     avg_1m = sum(rates) / len(rates) if len(rates) >= 2 else None
 
     # 前30分鐘平均5分量：[t-35m, t-5m] 總量 / 6
     avg_5m = None
+    avg_5m_estimated = False
     p35 = point_at(series, now_ts - 35 * 60, source, 180, 120)
     if p5 and p35 and p5[1] >= p35[1]:
         avg_5m = (p5[1] - p35[1]) / 6.0
@@ -354,6 +492,12 @@ def detect(series, now_ts, source):
         first = next((p for p in series if p[3] == source), None)
         if first and p5[0] - first[0] >= 300 and p5[1] >= first[1]:
             avg_5m = (p5[1] - first[1]) / ((p5[0] - first[0]) / 300.0)
+            avg_5m_estimated = True
+        elif avg_1m:
+            # 開盤早期（約09:05）：以開盤後平均1分量 x5 推估平均5分量，
+            # 含開盤量故偏保守；標示推估，不降低爆量門檻
+            avg_5m = avg_1m * 5.0
+            avg_5m_estimated = True
 
     ratio_1m = (vol_1m / avg_1m) if (vol_1m is not None and avg_1m and avg_1m > 0) else None
     ratio_5m = (vol_5m / avg_5m) if (vol_5m is not None and avg_5m and avg_5m > 0) else None
@@ -370,6 +514,7 @@ def detect(series, now_ts, source):
         "ratio_5m": round(ratio_5m, 2) if ratio_5m else None,
         "burst": burst_1m or burst_5m,
         "history_mins": round(span / 60, 1),
+        "window_estimated": estimated or avg_5m_estimated,
         "burst_type": ("1m+5m" if burst_1m and burst_5m else
                        "1m" if burst_1m else "5m" if burst_5m else None),
     }
@@ -404,7 +549,23 @@ def self_test():
     series3 = [[base + i * 60, 1000 + 20 * i, 100.0, "mis"] for i in range(36)]
     series3.append([base + 36 * 60, 99999, 100.0, "yahoo"])
     assert detect(series3, base + 36 * 60, "yahoo") is None
-    print("self-test OK", json.dumps(d, ensure_ascii=False))
+    # 開盤早期：09:00起每分鐘取樣，第5分鐘5分量爆（avg_5m推估）
+    early = [[base + i * 60, 1000 + 20 * i, 100.0, "mis"] for i in range(5)]
+    early.append([base + 300, 1000 + 80 + 400, 101.0, "mis"])
+    de = detect(early, base + 300, "mis")
+    assert de and de["burst"] and de["vol_5m"] == 480, de
+    assert de["window_estimated"], de
+    # 取樣間隔不齊：前一點在90秒前，1分量正規化
+    gap = [[base + i * 60, 1000 + 20 * i, 100.0, "mis"] for i in range(10)]
+    gap.append([base + 540 + 90, 1000 + 180 + 450, 101.0, "mis"])
+    dg = detect(gap, base + 630, "mis")
+    assert dg and dg["vol_1m"] == 300 and dg["window_estimated"], dg
+    # 金融股排除名單可載入且含銀行/證券/金控代表
+    codes, meta = load_excluded("2026-12-15", allow_refresh=False)
+    assert {"2834", "6005", "5864", "2889", "2881"} <= codes, meta
+    assert "2330" not in codes
+    print("self-test OK", json.dumps(d, ensure_ascii=False),
+          "excluded", meta["count"])
     return 0
 
 
@@ -416,8 +577,11 @@ def main(argv=None):
     force = "--force" in argv
     now = datetime.now(TW_TZ)
     # 頻率：09:00-09:15 每分鐘；09:15 後每5分鐘（整5分，與既有監控錯開）
+    start_mono = time.monotonic()
     mins = now.hour * 60 + now.minute
-    sampling_mode = "1m_opening" if mins < 9 * 60 + 15 else "5m"
+    opening = mins < 9 * 60 + 15 or os.environ.get("BURST_OPENING_TEST") == "1"
+    sampling_mode = "1m_opening" if opening else "5m"
+    budget = BUDGET_OPENING if opening else BUDGET_NORMAL
     if not force and sampling_mode == "5m" and now.minute % 5 != 0:
         print(json.dumps({"wake": False, "reason": "gated_5min",
                           "sampling_mode": sampling_mode}, ensure_ascii=False))
@@ -445,13 +609,21 @@ def main(argv=None):
 
     baseline, _ = load_baseline(today_iso)
     stocks = baseline["stocks"]
+    excluded_codes, excluded_meta = load_excluded(today_iso,
+                                                  allow_refresh=not opening)
+    # 金融股不抓（省批次）；批次依昨日量降冪，deadline 截止時
+    # 已取得的是流動性最高的子集，排行仍有意義並標缺漏
+    effective = {c: i for c, i in stocks.items() if c not in excluded_codes}
     items = [(("tse" if code in MIS_TSE_EXCEPTIONS or info["market"] == "TWSE"
-               else "otc"), code) for code, info in stocks.items()]
-
-    msgs, failed_batches, statuses = fetch_mis(items)
+               else "otc"), code)
+             for code, info in sorted(effective.items(),
+                                      key=lambda kv: kv[1]["prev_lots"],
+                                      reverse=True)]
+    msgs, failed_batches, statuses, mis_stats = fetch_mis(
+        items, opening, start_mono + budget["mis"])
     by_code = {m.get("c", ""): m for m in msgs if m.get("c")}
 
-    mis_missing = [c for c in stocks if c not in by_code]
+    mis_missing = [c for c in effective if c not in by_code]
     fallback_candidates = sorted(
         (c for c in mis_missing if stocks[c]["prev_lots"] >= MIN_PREV_LOTS_FOR_YAHOO),
         key=lambda c: stocks[c]["prev_lots"], reverse=True)
@@ -460,7 +632,9 @@ def main(argv=None):
     if fallback_candidates:
         yahoo_quotes, fb_stats = fetch_yahoo_many(
             [(c, stocks[c]["market"]) for c in fallback_candidates],
-            max_requests=YAHOO_MAX_REQUESTS, max_workers=4, timeout=8)
+            max_requests=40 if opening else YAHOO_MAX_REQUESTS,
+            max_workers=4, timeout=4 if opening else 6,
+            deadline_mono=start_mono + budget["yahoo"])
 
     # 第三層備援 Fugle：Yahoo 仍缺、昨日量達門檻者，依昨日量優先補子集
     still_missing = [c for c in fallback_candidates if c not in yahoo_quotes]
@@ -469,12 +643,15 @@ def main(argv=None):
     fugle_quotes, fugle_stats = {}, {"attempted": 0, "succeeded": 0, "failed": 0,
                                      "skipped_over_cap": 0, "stopped_reason": None}
     if fugle_candidates:
-        fugle_quotes, fugle_stats = fetch_fugle_many(fugle_candidates)
+        fugle_quotes, fugle_stats = fetch_fugle_many(
+            fugle_candidates, deadline_mono=start_mono + budget["fugle"],
+            cap=8 if opening else FUGLE_MAX_PER_RUN)
 
     judging = now.hour * 60 + now.minute < 13 * 60 + 29  # 13:29 後不判定
-    hits, checked, source_counts = [], 0, {"mis": 0, "yahoo": 0, "fugle": 0}
+    hits, checked, excluded_checked = [], 0, 0
+    source_counts = {"mis": 0, "yahoo": 0, "fugle": 0}
     series_all = state["series"]
-    for code, info in stocks.items():
+    for code, info in effective.items():
         m, yq, fq = by_code.get(code), yahoo_quotes.get(code), fugle_quotes.get(code)
         if m:
             try:
@@ -537,24 +714,36 @@ def main(argv=None):
     state["notified"] = {c: v for c, v in notified.items()
                          if now_ts - v["ts"] < 3600}
 
-    price_fill = fill_top5_prices(fresh[:5]) if fresh else {
+    price_fill = fill_top5_prices(
+        fresh[:5], deadline_mono=start_mono + budget["price"]) if fresh else {
         "needed": 0, "filled_fugle": 0, "filled_yahoo": 0,
         "still_missing": 0, "fugle_stopped_reason": None}
 
-    missing = len(stocks) - checked
-    missing_ratio = missing / len(stocks) if stocks else 0
+    missing = len(effective) - checked
+    missing_ratio = missing / len(effective) if effective else 0
     rate_limited = any(s in (403, 429) for s in statuses)
     quota_warn = False
     if rate_limited or missing_ratio > MISSING_DEGRADE_RATIO:
-        state["degrade_until"] = now_ts + 120  # 跳過下一輪，降頻保護
+        # 開盤每分鐘取樣不因缺漏跳輪（deadline 已保護）；限流才退避60秒
+        if rate_limited:
+            state["degrade_until"] = now_ts + 60
+        elif not opening:
+            state["degrade_until"] = now_ts + 120
         if now_ts - state.get("last_quota_warn", 0) > QUOTA_WARN_COOLDOWN:
             quota_warn = True
             if not dry_run:
                 state["last_quota_warn"] = now_ts
 
+    duration = round(time.monotonic() - start_mono, 1)
     result = {
         "checked_at": now.strftime("%Y-%m-%d %H:%M:%S"),
-        "universe_count": len(stocks), "checked_count": checked,
+        "finished_at": datetime.now(TW_TZ).strftime("%Y-%m-%d %H:%M:%S"),
+        "duration_secs": duration, "mis_stats": mis_stats,
+        "excluded_financial": {**excluded_meta,
+                               "in_universe": sum(1 for c in stocks
+                                                  if c in excluded_codes),
+                               "checked": 0},
+        "universe_count": len(effective), "checked_count": checked,
         "missing_count": missing, "mis_missing_count": len(mis_missing),
         "failed_batches": failed_batches, "http_statuses": statuses,
         "source_counts": source_counts,
@@ -578,6 +767,8 @@ def main(argv=None):
         "wake": wake,
         "type": "burst" if fresh else ("quota" if quota_warn else "none"),
         "checked_at": result["checked_at"], "checked": checked,
+        "duration_secs": duration,
+        "excluded_financial_count": result["excluded_financial"]["in_universe"],
         "missing": missing, "source_counts": source_counts,
         "fallback": result["fallback"], "fugle_fallback": result["fugle_fallback"],
         "rate_limited": rate_limited,

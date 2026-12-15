@@ -1,0 +1,249 @@
+{
+ "as_of": "2026-12-15",
+ "source": "TWSE OpenAPI t187ap03_L + TPEx OpenAPI mopsfin_t187ap03_O（官方公司基本資料，產業別17=金融保險業）",
+ "industry_code": "17",
+ "industry_name": "金融保險業（銀行/證券/金控/保險/期貨/票券）",
+ "count": 40,
+ "stocks": [
+  {
+   "code": "2801",
+   "name": "彰銀",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2812",
+   "name": "台中銀",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2816",
+   "name": "旺旺保",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2820",
+   "name": "華票",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2832",
+   "name": "台產",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2834",
+   "name": "臺企銀",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2836",
+   "name": "高雄銀",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2838",
+   "name": "聯邦銀",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2845",
+   "name": "遠東銀",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2849",
+   "name": "安泰銀",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2850",
+   "name": "新產",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2851",
+   "name": "中再保",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2852",
+   "name": "第一保",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2855",
+   "name": "統一證",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2880",
+   "name": "華南金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2881",
+   "name": "富邦金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2882",
+   "name": "國泰金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2883",
+   "name": "凱基金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2884",
+   "name": "玉山金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2885",
+   "name": "元大金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2886",
+   "name": "兆豐金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2887",
+   "name": "台新新光金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2889",
+   "name": "國票金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2890",
+   "name": "永豐金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2891",
+   "name": "中信金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2892",
+   "name": "第一金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "2897",
+   "name": "王道銀行",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "5864",
+   "name": "致和證",
+   "market": "TPEx",
+   "industry_code": "17"
+  },
+  {
+   "code": "5876",
+   "name": "上海商銀",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "5878",
+   "name": "台名",
+   "market": "TPEx",
+   "industry_code": "17"
+  },
+  {
+   "code": "5880",
+   "name": "合庫金",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "6005",
+   "name": "群益證",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "6015",
+   "name": "宏遠證",
+   "market": "TPEx",
+   "industry_code": "17"
+  },
+  {
+   "code": "6016",
+   "name": "康和證",
+   "market": "TPEx",
+   "industry_code": "17"
+  },
+  {
+   "code": "6020",
+   "name": "大展證",
+   "market": "TPEx",
+   "industry_code": "17"
+  },
+  {
+   "code": "6021",
+   "name": "美好證",
+   "market": "TPEx",
+   "industry_code": "17"
+  },
+  {
+   "code": "6023",
+   "name": "元大期貨",
+   "market": "TPEx",
+   "industry_code": "17"
+  },
+  {
+   "code": "6024",
+   "name": "群益期",
+   "market": "TWSE",
+   "industry_code": "17"
+  },
+  {
+   "code": "6026",
+   "name": "福邦證",
+   "market": "TPEx",
+   "industry_code": "17"
+  },
+  {
+   "code": "6028",
+   "name": "公勝保經",
+   "market": "TPEx",
+   "industry_code": "17"
+  }
+ ]
+}
