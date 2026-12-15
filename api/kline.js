@@ -200,8 +200,9 @@ module.exports = async (req, res) => {
     const isMinute = !!MINUTE[period];
     const ttl = isMinute ? 60 * 1000 : 10 * 60 * 1000;
     const key = code + ":" + period;
+    const fresh = String((req.query && req.query.fresh) || "") === "1";
     const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < ttl) { res.status(200).json(hit.payload); return; }
+    if (!fresh && hit && Date.now() - hit.at < ttl) { res.status(200).json(hit.payload); return; }
 
     const now = taipeiNow();
     const mins = now.getHours() * 60 + now.getMinutes();
@@ -230,7 +231,7 @@ module.exports = async (req, res) => {
       const baseHit = cache.get(baseKey);
       const quotePromise = fetchMisQuote(code).catch(() => null);
       let got, baseSource;
-      if (baseHit && Date.now() - baseHit.at < 10 * 60 * 1000) {
+      if (!fresh && baseHit && Date.now() - baseHit.at < 10 * 60 * 1000) {
         got = baseHit.got; baseSource = baseHit.source;
       } else {
         got = await fetchOfficialDaily(code).catch(() => null);
@@ -285,7 +286,7 @@ module.exports = async (req, res) => {
       updatedAt: new Date().toISOString(),
     };
     cache.set(key, { at: Date.now(), payload });
-    res.setHeader("Cache-Control",
+    res.setHeader("Cache-Control", fresh ? "no-store" :
       isMinute ? "public, s-maxage=60, stale-while-revalidate=120"
                : "public, s-maxage=600, stale-while-revalidate=600");
     res.status(200).json(payload);

@@ -162,8 +162,9 @@ module.exports = async (req, res) => {
       return;
     }
 
+    const fresh = String((req.query && req.query.fresh) || "") === "1";
     const hit = cache.get(code);
-    if (hit && Date.now() - hit.at < CACHE_MS) {
+    if (!fresh && hit && Date.now() - hit.at < CACHE_MS) {
       res.setHeader("Cache-Control", "s-maxage=12, stale-while-revalidate=30");
       res.status(200).json(hit.payload);
       return;
@@ -203,7 +204,7 @@ module.exports = async (req, res) => {
           : "資料來源：證交所 MIS 即時行情（免金鑰）。最新一筆取樣，兩次更新之間的大單可能漏掉；13:30 收盤集合競價不列為大單。非投資建議。",
     };
     cache.set(code, { at: Date.now(), payload });
-    res.setHeader("Cache-Control", "s-maxage=12, stale-while-revalidate=30");
+    res.setHeader("Cache-Control", fresh ? "no-store" : "s-maxage=12, stale-while-revalidate=30");
     res.status(200).json(payload);
   } catch (err) {
     res.status(502).json({ error: String(err && err.message ? err.message : err) });

@@ -46,7 +46,9 @@ try{indSettings=JSON.parse(localStorage.getItem(IND_KEY)||"null");}catch(e){indS
   });
 })();
 function saveIndSettings(){try{localStorage.setItem(IND_KEY,JSON.stringify(indSettings));}catch(e){}}
-let kPeriod="d",kCache={},kMeta=null,kCandles=[],kView=60,kEnd=null,kCross=null,kLoading=false,kError="",kPointer=null,kFetchedAt=0;
+let kPeriod="d",kCache={},kMeta=null,kCandles=[],kEnd=null,kCross=null,kLoading=false,kError="",kPointer=null,kFetchedAt=0;
+const kView=60; /* 顯示根數固定 60（使用者 2026-12-15 拿掉 60/120/全部/最新按鈕） */
+let kUpdating=false,kUpdateStatus="";
 const K_PAD_L=6,K_PAD_R=56;
 function kVisibleRange(){
   const n=kCandles.length;if(!n)return{start:0,end:0};
@@ -59,17 +61,38 @@ async function loadKline(code,period,force){
   if(!force&&kCache[key]){applyKline(kCache[key]);return;}
   kLoading=true;kError="";
   try{
-    const r=await fetchWithTimeout("/api/kline?code="+encodeURIComponent(code)+"&period="+encodeURIComponent(period),20000);
+    const r=await fetchWithTimeout("/api/kline?code="+encodeURIComponent(code)+"&period="+encodeURIComponent(period)+(force?"&fresh=1":""),20000);
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(d.error||"HTTP "+r.status);
     kCache[key]=d;kFetchedAt=Date.now();
     if(lookupCode===code&&kPeriod===period)applyKline(d);
+    return true;
   }catch(e){
-    if(lookupCode===code&&kPeriod===period){kError=e.message;kCandles=[];kMeta=null;}
+    /* 更新失敗保留舊K線，只在更新狀態列提示；無舊資料才顯示載入失敗 */
+    if(lookupCode===code&&kPeriod===period&&!kCandles.length){kError=e.message;kMeta=null;}
+    return false;
   }finally{
     kLoading=false;
     if(lookupCode===code&&kPeriod===period)renderStockInfo();
   }
+}
+async function refreshStockLatest(){
+  if(kUpdating||!lookupCode)return;
+  kUpdating=true;kUpdateStatus="更新最新資訊中…";renderStockInfo();
+  const code=lookupCode;
+  const [quoteOk,klineOk]=await Promise.all([
+    (typeof loadLookup==="function"?loadLookup(code,true):Promise.resolve(false)).catch(()=>false),
+    loadKline(code,kPeriod,true).catch(()=>false)]);
+  kUpdating=false;
+  if(lookupCode!==code)return;
+  const t=new Date().toLocaleTimeString("zh-TW",{hour12:false});
+  if(quoteOk||klineOk){
+    kEnd=null;kCross=null; /* 跳回最新一根 */
+    kUpdateStatus=`已更新 ${t}${quoteOk&&klineOk?"":"（部分資料更新失敗，保留舊資料）"}`;
+  }else{
+    kUpdateStatus=`更新失敗 ${t}，保留舊資料`;
+  }
+  renderStockInfo();
 }
 function applyKline(d){
   const prevLen=kCandles.length,wasAtEnd=kEnd===null||kEnd>=prevLen;
@@ -218,10 +241,19 @@ function renderStockInfo(){
   const cell=(label,val,c)=>`<div class="si-cell"><dt>${label}</dt><dd class="${c||""}">${val}</dd></div>`;
   const ohlc=(label,key)=>sel?cell(label,fmt(sel[key])+kArrow(sel[key],prev?prev.close:null),kCls(sel[key],prev?prev.close:null)):cell(label,"—");
   computeAllIndicators();
+  const stepHtml=kCandles.length?`<div class="k-controls k-step">
+          <button type="button" data-kstep="-10" aria-label="往前10根">«</button>
+          <button type="button" data-kstep="-1" aria-label="往前1根">‹</button>
+          <input type="date" id="k-date" aria-label="選擇日期" value="${sel?esc(sel.date.slice(0,10)):""}"
+            min="${esc(kCandles[0].date.slice(0,10))}" max="${esc(kCandles[kCandles.length-1].date.slice(0,10))}">
+          <button type="button" data-kstep="1" aria-label="往後1根">›</button>
+          <button type="button" data-kstep="10" aria-label="往後10根">»</button>
+        </div>
+        <div class="k-pos" id="k-pos">${sel?`選取 ${esc(sel.date)}（第 ${idx+1}／共 ${kCandles.length} 根）`:""}</div>`:"";
   const panelsHtml=[0,1,2].map(pi=>{
     if(pi>0&&!indSettings.panels[pi].enabled&&!(kForceDmi&&pi===2))return"";
     return `<div class="k-panel"><div class="k-values" id="k-values-${pi}">${kCandles.length?kValText(pi,idx):""}</div>
-      <canvas class="k-canvas ${pi===0?"k-main":"k-sub"}" id="k-canvas-${pi}"></canvas></div>`;
+      <canvas class="k-canvas ${pi===0?"k-main":"k-sub"}" id="k-canvas-${pi}"></canvas></div>${pi===0?stepHtml:""}`;
   }).join("");
   preserveScroll(()=>{
     result.innerHTML=`<div class="stock-info" id="stock-info-box">
@@ -243,20 +275,11 @@ function renderStockInfo(){
       </div>
       ${kError?`<div class="si-meta error">K線載入失敗：${esc(kError)} <button type="button" id="k-retry">重試</button></div>`:
         kCandles.length?`<div id="k-chart-wrap">${panelsHtml}</div>
-        <div class="k-controls">
-          <span>顯示</span>${[60,120,0].map(v=>`<button type="button" data-kview="${v}" class="${kView===(v||100000)?"active":""}">${v||"全部"}</button>`).join("")}
-          <button type="button" id="k-latest">最新</button>
+        <div class="k-controls k-update-row">
+          <button type="button" id="k-update" class="k-update-btn" ${kUpdating?"disabled":""}>${kUpdating?"更新中…":"更新（最新資訊）"}</button>
+          <span id="k-update-status">${esc(kUpdateStatus)}</span>
         </div>
-        <div class="k-controls k-step">
-          <button type="button" data-kstep="-10" aria-label="往前10根">«</button>
-          <button type="button" data-kstep="-1" aria-label="往前1根">‹</button>
-          <input type="date" id="k-date" aria-label="選擇日期" value="${sel?esc(sel.date.slice(0,10)):""}"
-            min="${kCandles.length?esc(kCandles[0].date.slice(0,10)):""}" max="${kCandles.length?esc(kCandles[kCandles.length-1].date.slice(0,10)):""}">
-          <button type="button" data-kstep="1" aria-label="往後1根">›</button>
-          <button type="button" data-kstep="10" aria-label="往後10根">»</button>
-        </div>
-        <div class="k-pos" id="k-pos">${sel?`選取 ${esc(sel.date)}（第 ${idx+1}／共 ${kCandles.length} 根）`:""}</div>
-        <div class="si-legend">‹ › 一格一格跳、« » 跳 10 根（長按連續跳），或選日期直接跳到該日；左右拖曳圖表看更早／更晚線型，十字線與開高低收量同步，「最新」回最新段。紅漲綠跌。</div>`
+        <div class="si-legend">‹ › 一格一格跳、« » 跳 10 根（長按連續跳），或選日期直接跳到該日；左右拖曳圖表看更早／更晚線型，十字線與開高低收量同步。紅漲綠跌。</div>`
         :`<div class="si-meta" style="min-height:240px;padding-top:16px">${kLoading?"載入K線中…":"尚無K線資料"}</div>`}
     </div>`;
   });
@@ -293,11 +316,8 @@ function bindStockInfoEvents(){
     const box=document.getElementById("stock-info-box");
     if(box&&box.requestFullscreen)box.requestFullscreen().catch(()=>{});
   });
-  document.querySelectorAll("[data-kview]").forEach(b=>b.addEventListener("click",()=>{
-    const v=Number(b.dataset.kview);kView=v||100000;kCross=null;renderStockInfo();
-  }));
-  const lt=document.getElementById("k-latest");
-  if(lt)lt.addEventListener("click",()=>{kEnd=null;kCross=null;renderStockInfo();});
+  const upd=document.getElementById("k-update");
+  if(upd)upd.addEventListener("click",refreshStockLatest);
   document.querySelectorAll("[data-kstep]").forEach(b=>{
     const delta=Number(b.dataset.kstep);let timer=null,delay=null;
     const stop=()=>{if(timer)clearInterval(timer);if(delay)clearTimeout(delay);timer=delay=null;};
@@ -323,6 +343,7 @@ function bindStockInfoEvents(){
       return Math.max(start,Math.min(end-1,start+i));
     };
     wrap.addEventListener("pointerdown",e=>{
+      if(e.target.closest(".k-step"))return; /* 箭頭/日期列不觸發十字線 */
       const{start,end}=kVisibleRange();
       kPointer={startX:e.clientX,startY:e.clientY,startT:Date.now(),moved:false,panning:false,
                 startEnd:end,count:end-start};
