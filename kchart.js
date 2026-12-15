@@ -145,11 +145,11 @@ function computeIndicator(id,params,flag,candles){
       const vals=dif.filter(v=>v!==null),deaV=emaArr(vals,sig),dea=new Array(closes.length).fill(null);
       let di=0;dif.forEach((v,i)=>{if(v!==null)dea[i]=deaV[di++];});
       const hist=dif.map((v,i)=>v!==null&&dea[i]!==null?(v-dea[i])*2:null);
-      return{bars:hist,barName:"MACD柱",lines:[line("DIF",dif,"#ffd54f"),line("DEA",dea,"#e040fb")]};}
+      return{bars:hist,barName:`MACD柱(${f},${s},${sig})`,lines:[line(`DIF${f},${s}`,dif,"#ffd54f"),line(`DEA${sig}`,dea,"#e040fb")]};}
     case "kd":case "kdj":{const[n,ks,ds]=params;const r=kdArr(candles,n,ks,ds);
-      const lines=[line("K",r.K,"#ffd54f"),line("D",r.D,"#e040fb")];
-      if(id==="kd"&&flag)lines.push(line("RSV",r.rsv,"#90a4ae"));
-      if(id==="kdj"&&flag)lines.push(line("J",r.J,"#4dd0e1"));
+      const lines=[line("K"+n,r.K,"#ffd54f"),line("D"+n,r.D,"#e040fb")];
+      if(id==="kd"&&flag)lines.push(line("RSV"+n,r.rsv,"#90a4ae"));
+      if(id==="kdj"&&flag)lines.push(line("J"+n,r.J,"#4dd0e1"));
       return{lines,fixed:[0,100]};}
     case "rsi":return{lines:params.filter(p=>p>0).map((p,i)=>line("RSI"+p,rsiArr(closes,p),C[i%3])),fixed:[0,100]};
     case "obv":{const obv=[];let acc=0;candles.forEach((c,i)=>{
@@ -177,7 +177,7 @@ function computeIndicator(id,params,flag,candles){
       const pdi=str.map((v,i)=>v?100*sp[i]/v:null),mdi=str.map((v,i)=>v?100*sm[i]/v:null);
       const dx=pdi.map((v,i)=>v!==null&&mdi[i]!==null&&(v+mdi[i])>0?100*Math.abs(v-mdi[i])/(v+mdi[i]):null);
       const adx=emaArr(dx.map(v=>v||0),params[1]).map((v,i)=>dx[i]===null?null:v);
-      return{lines:[line("+DI",pdi,"#ff8a65"),line("-DI",mdi,"#69f0ae"),line("ADX",adx,"#ffd54f")],fixed:[0,100]};}
+      return{lines:[line("+DI"+n,pdi,"#ff8a65"),line("-DI"+n,mdi,"#69f0ae"),line("ADX"+n,adx,"#ffd54f")],fixed:[0,100]};}
     case "bias":return{lines:params.filter(p=>p>0).map((p,i)=>{const ma=smaArr(closes,p);
       return line("乖離"+p+"%",closes.map((v,j)=>ma[j]?(v-ma[j])/ma[j]*100:null),C[i%3]);})};
     default:return{lines:[]};
