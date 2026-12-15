@@ -277,14 +277,14 @@ module.exports = async (req, res) => {
       }));
 
     // 最新爆量標的（與聊天版 1分/5分序列判定口徑不同，頁面標明）：
-    // 有前次快照且間隔 20 秒~15 分鐘時，用累積量差分算區間量與爆量倍數
+    // 有前次快照且間隔 40 秒~15 分鐘時，用累積量差分算區間量與爆量倍數
     // （區間每分鐘量 / 20日均量換算的平均每分鐘量）；否則退回今日量比排行。
     const scoredAll = eligible.map((q) => ({ ...q, ...scoreQuote(q, elapsedFrac) }));
     const nowMs = Date.now();
     const snapAgeSec = prevSnapshot ? Math.round((nowMs - prevSnapshot.at) / 1000) : null;
     let burstMode = "volume_ratio";
     let burst = [];
-    if (prevSnapshot && snapAgeSec >= 20 && snapAgeSec <= 900) {
+    if (prevSnapshot && snapAgeSec >= 40 && snapAgeSec <= 900) {
       burstMode = "snapshot_diff";
       burst = scoredAll.map((q) => {
         const prevLots = prevSnapshot.lots.get(q.code);
