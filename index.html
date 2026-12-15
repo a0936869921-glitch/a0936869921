@@ -132,13 +132,15 @@
   #dt-refresh-status { color: #888; font-size: .92rem; overflow-wrap: anywhere; }
   .trend-toolbar { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
   #trend-refresh { font: inherit; font-size: 16px; font-weight: 700; min-height: 48px;
-            padding: 10px 22px; border-radius: 10px; border: 1px solid #e65100;
-            background: #e65100; color: #fff; cursor: pointer; flex-shrink: 0;
+            padding: 10px 22px; border-radius: 10px; border: 1px solid #1565c0;
+            background: #1565c0; color: #fff; cursor: pointer; flex-shrink: 0;
             touch-action: manipulation; }
   #trend-refresh:disabled { opacity: .55; cursor: default; }
   #trend-refresh-status { color: #888; font-size: .92rem; overflow-wrap: anywhere; }
   #dmi-subtabs { display: grid; grid-template-columns: 1fr 1fr; overflow-x: visible; }
   #dmi-subtabs button { min-height: 48px; padding: 9px 6px; white-space: normal; }
+  #dmi-subtabs button[data-dmi="golden"].active,
+  #dmi-subtabs button[data-dmi="near_golden"].active { background: #ffd600; border-color: #ffd600; color: #000; }
   .dt-section-head { font-size: 1.05rem; font-weight: 800; margin: 14px 0 2px; }
   .dt-section-sub { color: #888; font-size: .9rem; margin: 0 0 6px; line-height: 1.5; }
   .up { color: #d32f2f; } .down { color: #2e7d32; }
@@ -1866,11 +1868,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.16"></script>
+<script src="/kchart.js?v=2026-12-15.17"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.16";
+const APP_VERSION = "2026-12-15.17";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
