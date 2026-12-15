@@ -239,7 +239,7 @@ function renderStockInfo(){
           <button type="button" id="k-pan-right" aria-label="往後看">›</button>
           <button type="button" id="k-latest">最新</button>
         </div>
-        <div class="si-legend">手指在圖上左右滑看十字線（開高低收量與指標值同步）；輕點固定、拖曳放開回最新。紅漲綠跌。</div>`
+        <div class="si-legend">左右拖曳圖表看更早／更晚的線型，十字線與開高低收量同步；輕點固定該日，「最新」回最新段。紅漲綠跌。</div>`
         :`<div class="si-meta" style="min-height:240px;padding-top:16px">${kLoading?"載入K線中…":"尚無K線資料"}</div>`}
     </div>`;
   });
@@ -285,19 +285,41 @@ function bindStockInfoEvents(){
       return Math.max(start,Math.min(end-1,start+i));
     };
     wrap.addEventListener("pointerdown",e=>{
-      kPointer={startX:e.clientX,startT:Date.now(),moved:false};
+      const{start,end}=kVisibleRange();
+      kPointer={startX:e.clientX,startY:e.clientY,startT:Date.now(),moved:false,panning:false,
+                startEnd:end,count:end-start};
+      if(wrap.setPointerCapture&&e.pointerId!==undefined){
+        try{wrap.setPointerCapture(e.pointerId);}catch(_){}}
       kCross=idxFromEvent(e);updateKCrosshair();
     });
     wrap.addEventListener("pointermove",e=>{
       if(!kPointer)return;
-      if(Math.abs(e.clientX-kPointer.startX)>8)kPointer.moved=true;
+      const dx=e.clientX-kPointer.startX,dy=e.clientY-kPointer.startY;
+      if(Math.abs(dx)>8)kPointer.moved=true;
+      /* 水平拖曳超過門檻＝平移圖表看更早/更晚線型（抓著圖拖：往右拖看更早）；
+         小幅移動只移十字線。全部顯示（kView>=根數）時無可平移，只移十字線。 */
+      if(!kPointer.panning&&Math.abs(dx)>12&&Math.abs(dx)>=Math.abs(dy)&&kView<kCandles.length)
+        kPointer.panning=true;
+      if(kPointer.panning){
+        e.preventDefault();
+        const rect=wrap.getBoundingClientRect();
+        const plotW=Math.max(1,rect.width-K_PAD_L-K_PAD_R);
+        const dxEff=dx-Math.sign(dx)*12;
+        const shift=Math.round(dxEff*kPointer.count/plotW);
+        const minEnd=Math.min(kView,kCandles.length);
+        const newEnd=Math.max(minEnd,Math.min(kCandles.length,kPointer.startEnd-shift));
+        kEnd=newEnd>=kCandles.length?null:newEnd;
+      }
       kCross=idxFromEvent(e);updateKCrosshair();
     });
     const endPointer=()=>{
       if(!kPointer)return;
       const tap=!kPointer.moved&&Date.now()-kPointer.startT<300;
+      const panned=kPointer.panning;
       kPointer=null;
-      if(!tap){kCross=null;updateKCrosshair();}
+      /* 輕點固定該日；拖曳平移後停在該段（十字線留在手指處），不跳回最新；
+         小幅十字線滑動放開回最新段顯示 */
+      if(!tap&&!panned){kCross=null;updateKCrosshair();}
     };
     wrap.addEventListener("pointerup",endPointer);
     wrap.addEventListener("pointercancel",endPointer);
