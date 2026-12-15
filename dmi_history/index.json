@@ -1,1 +1,1 @@
-{"retention_days": 30, "dates": [], "note": "DMI 歷史名單保留 30 天，超過自動刪除；最新名單在 /dmi.json"}
+{"retention_days": 30, "dates": ["2026-12-14"], "note": "DMI 歷史名單保留 30 天，超過自動刪除；最新名單在 /dmi.json"}
