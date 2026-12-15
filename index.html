@@ -118,6 +118,13 @@
             touch-action: manipulation; }
   #dt-refresh:disabled { opacity: .55; cursor: default; }
   #dt-refresh-status { color: #888; font-size: .92rem; overflow-wrap: anywhere; }
+  .trend-toolbar { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
+  #trend-refresh { font: inherit; font-size: 16px; font-weight: 700; min-height: 48px;
+            padding: 10px 22px; border-radius: 10px; border: 1px solid #e65100;
+            background: #e65100; color: #fff; cursor: pointer; flex-shrink: 0;
+            touch-action: manipulation; }
+  #trend-refresh:disabled { opacity: .55; cursor: default; }
+  #trend-refresh-status { color: #888; font-size: .92rem; overflow-wrap: anywhere; }
   #dmi-subtabs { display: grid; grid-template-columns: 1fr 1fr; overflow-x: visible; }
   #dmi-subtabs button { min-height: 48px; padding: 9px 6px; white-space: normal; }
   .dt-section-head { font-size: 1.05rem; font-weight: 800; margin: 14px 0 2px; }
@@ -174,10 +181,10 @@
   .stock-info { background: #0d1420; color: #e8edf5; border-radius: 14px;
             padding: 14px 14px 10px; max-width: 720px; }
   .si-top { display: flex; align-items: flex-start; gap: 10px; }
-  .si-back { font: inherit; font-size: 15px; min-height: 44px; padding: 8px 14px; border-radius: 999px;
-            border: 1px solid rgba(255,255,255,.35); background: transparent;
-            color: #e8edf5; cursor: pointer; flex-shrink: 0; }
-  .si-back:active { background: rgba(255,255,255,.15); }
+  .si-back { font: inherit; font-size: 15px; font-weight: 700; min-height: 44px; padding: 8px 14px; border-radius: 999px;
+            border: 1px solid #fff; background: #fff;
+            color: #000; cursor: pointer; flex-shrink: 0; }
+  .si-back:active { background: #e0e0e0; }
   .si-name { font-size: 1.55rem; font-weight: 800; line-height: 1.15; }
   .si-code { color: #9fb0c3; font-size: 1rem; font-weight: 600; margin-left: 6px; }
   .si-market { display: inline-block; vertical-align: middle; margin-left: 6px;
@@ -536,6 +543,10 @@
     <button type="button" data-trend="upper">布林上</button>
     <button type="button" data-trend="dmi">DMI</button>
   </div>
+  <div class="trend-toolbar">
+    <button type="button" id="trend-refresh">更新（最新資訊）</button>
+    <span id="trend-refresh-status">點更新抓最新名單與即時價</span>
+  </div>
 </section>
 
 <section id="panel-indicators" hidden>
@@ -836,6 +847,29 @@ async function loadDmi() {
     summary.innerHTML = `<span class="error">DMI 名單載入失敗：${esc(e.message)}</span>`;
   }
 }
+let trendRefreshing = false;
+document.getElementById("trend-refresh").addEventListener("click", async () => {
+  if (trendRefreshing) return;
+  trendRefreshing = true;
+  const btn = document.getElementById("trend-refresh");
+  const status = document.getElementById("trend-refresh-status");
+  btn.disabled = true; btn.textContent = "更新中…";
+  try {
+    const [ind, dmi] = await Promise.all([
+      fetch("/indicators.json", { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error("名單 HTTP " + r.status); return r.json(); }),
+      fetch("/dmi.json", { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error("DMI HTTP " + r.status); return r.json(); }),
+    ]);
+    indicators = ind; dmiData = dmi;
+    try { await loadLive(true); } catch (_) {}
+    if (currentTab === "dmi") await loadDmi(); else await renderIndicators(true);
+    const when = new Date().toLocaleString("zh-TW", { hour12: false });
+    status.textContent = `已更新 ${when}｜名單日期 ${ind.as_of} 收盤`;
+  } catch (e) {
+    status.textContent = `更新失敗：${e.message}，保留舊資料`;
+  } finally {
+    trendRefreshing = false; btn.disabled = false; btn.textContent = "更新（最新資訊）";
+  }
+});
 document.getElementById("dmi-subtabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-dmi]");
   if (!btn) return;
@@ -1259,7 +1293,7 @@ function showStockError(code, e) {
     <div class="tech-title">個股資訊</div>
     <p class="error">載入失敗：${esc(e && e.message ? e.message : String(e))}</p>
     <button type="button" id="stock-retry">重試</button>
-    <button type="button" id="si-back">‹ 返回原本位置</button></div>`;
+    <button type="button" class="si-back" id="si-back">‹ 返回原本位置</button></div>`;
   const btn = document.getElementById("stock-retry");
   if (btn) btn.addEventListener("click", () => startLookup(code, code, false));
 }
@@ -1806,11 +1840,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.13"></script>
+<script src="/kchart.js?v=2026-12-15.14"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.13";
+const APP_VERSION = "2026-12-15.14";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
