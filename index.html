@@ -19,7 +19,7 @@
   body { font-family: -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
          margin: 0; line-height: 1.5; font-size: 16px;
          padding: calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
-                  calc(92px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+                  calc(118px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
          -webkit-tap-highlight-color: transparent; }
   button { touch-action: manipulation; }
   button:active { filter: brightness(.92); }
@@ -179,7 +179,7 @@
   /* 個股資訊（深色版面，仿券商 app 資訊頁樣式，不含商標/下單） */
   #lookup-result { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }
   .stock-info { background: #0d1420; color: #e8edf5; border-radius: 14px;
-            padding: 14px 14px 10px; max-width: 720px; }
+            padding: 14px 14px 26px; max-width: 720px; }
   .si-top { display: flex; align-items: flex-start; gap: 10px; }
   .si-back { font: inherit; font-size: 15px; font-weight: 700; min-height: 44px; padding: 8px 14px; border-radius: 999px;
             border: 1px solid #fff; background: #fff;
@@ -205,7 +205,7 @@
   .si-values .v5 { color: #ffd54f; } .si-values .v20 { color: #ba68c8; }
   .si-values .v60 { color: #4dd0e1; } .si-values .vb { color: #b0bec5; }
   #tech-chart { width: 100%; height: clamp(380px, 62vh, 500px); display: block; }
-  .si-legend { font-size: .8rem; color: #9fb0c3; margin: 2px 0 6px; line-height: 1.6; }
+  .si-legend { font-size: .82rem; color: #9fb0c3; margin: 4px 0 14px; line-height: 1.5; }
   @media (max-width: 480px) {
     .si-price { font-size: 2.2rem; }
     .si-name { font-size: 1.4rem; }
@@ -334,13 +334,15 @@
   .k-info-grid .si-cell{background:#05080f}
   .k-icon-btn{min-height:48px;border:0;background:#101a2c;color:#fff;font-size:24px;cursor:pointer}
   .k-panel{margin-top:4px}
-  .k-values{font-size:12.5px;line-height:1.35;min-height:1.35em}
+  .k-values{font-size:13px;line-height:1.3;min-height:1.3em}
   .k-values .kv{display:inline-block;white-space:nowrap;margin-right:10px}
   .k-pos{color:#9fb0c3;font-size:12px;line-height:1.3;margin:2px 0 0}
   .k-canvas{width:100%;display:block;background:#05080f;border-radius:6px;touch-action:pan-y}
-  .k-main{height:clamp(168px,26vh,212px)}.k-sub{height:clamp(62px,10.5vh,86px)}
+  /* 圖放大且一屏看完（使用者 2026-12-15）：三格合計55dvh，第一張最多；
+     加數值列/日期列/說明約190px，可視高660-852px皆不溢出不捲動 */
+  .k-main{height:clamp(198px,30dvh,256px)}.k-sub{height:clamp(80px,12.5dvh,106px)}
   .stock-info:fullscreen{overflow-y:auto;background:#0b1220;padding:8px}
-  .stock-info:fullscreen .k-main{height:42vh}.stock-info:fullscreen .k-sub{height:17vh}
+  .stock-info:fullscreen .k-main{height:46vh}.stock-info:fullscreen .k-sub{height:19vh}
   .k-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 2px;color:#9fb0c3}
   .k-controls button{font:inherit;font-size:15px;min-height:44px;min-width:48px;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#e8edf5;cursor:pointer}
   .k-controls button.active{background:#2f9bff;border-color:#2f9bff;color:#fff;font-weight:700}
@@ -1840,11 +1842,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.14"></script>
+<script src="/kchart.js?v=2026-12-15.15"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.14";
+const APP_VERSION = "2026-12-15.15";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

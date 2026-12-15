@@ -23,7 +23,7 @@ function indDefaultSettings(){
   return {panels:[
     {enabled:true,items:mk(["kline","ma","boll"])},
     {enabled:true,items:mk(["volume"])},
-    {enabled:true,items:mk(["macd"])},
+    {enabled:true,items:mk(["dmi"])},
   ]};
 }
 /* 量級分組：不同組在同一線圖用各自量尺（雙軸），不共用錯誤軸 */
@@ -44,6 +44,17 @@ try{indSettings=JSON.parse(localStorage.getItem(IND_KEY)||"null");}catch(e){indS
     for(const d of dp.items)if(!items.some(x=>x.id===d.id))items.push(d);
     return {enabled:pi===0?true:sp.enabled!==false,items};
   });
+  /* 遷移去重：同一指標同時出現在兩格（如線圖二成交量+DMI、線圖三又DMI）
+     保留在最後一格、前面格關閉，避免重複畫線與數值列重複；不動其他自訂組合 */
+  let migrated=false;
+  for(const id of ALL_IDS){
+    const onPanels=indSettings.panels.map((p,pi)=>p.items.some(i=>i.id===id&&i.on)?pi:-1).filter(pi=>pi>=0);
+    if(onPanels.length>1){
+      const keep=Math.max(...onPanels);
+      indSettings.panels.forEach((p,pi)=>{if(pi!==keep)p.items.forEach(i=>{if(i.id===id&&i.on){i.on=false;migrated=true;}});});
+    }
+  }
+  if(migrated){try{localStorage.setItem(IND_KEY,JSON.stringify(indSettings));}catch(e){}}
 })();
 function saveIndSettings(){try{localStorage.setItem(IND_KEY,JSON.stringify(indSettings));}catch(e){}}
 let kPeriod="d",kCache={},kMeta=null,kCandles=[],kEnd=null,kCross=null,kLoading=false,kError="",kPointer=null,kFetchedAt=0;
@@ -139,7 +150,7 @@ function computeIndicator(id,params,flag,candles){
         const w=closes.slice(i-n+1,i+1),sd=Math.sqrt(w.reduce((a,b)=>a+(b-mid[i])**2,0)/n);
         up.push(mid[i]+mult*sd);lo.push(mid[i]-mult*sd);});
       return{lines:[line("布林上"+n+","+mult,up,"#4dd0e1"),line("布林中"+n+","+mult,mid,"#4dd0e1"),line("布林下"+n+","+mult,lo,"#4dd0e1")],band:{upper:up,lower:lo}};}
-    case "volume":return{bars:vols,barName:"成交量",lines:params.filter(p=>p>0).map((p,i)=>line("均量"+p,smaArr(vols,p),C[i%3]))};
+    case "volume":return{bars:vols,barName:"成交量",unit:"張",intValues:true,lines:params.filter(p=>p>0).map((p,i)=>line("均量"+p,smaArr(vols,p),C[i%3]))};
     case "macd":{const[f,s,sig]=params;const ef=emaArr(closes,f),es=emaArr(closes,s);
       const dif=closes.map((_,i)=>ef[i]!==null&&es[i]!==null?ef[i]-es[i]:null);
       const vals=dif.filter(v=>v!==null),deaV=emaArr(vals,sig),dea=new Array(closes.length).fill(null);
@@ -211,10 +222,10 @@ function kValText(panelIdx,idx){
     if(!item.on&&!(kForceDmi&&panelIdx===2&&item.id==="dmi"))continue;
     if(item.id==="kline")continue;
     const comp=kComputed[panelIdx][item.id];if(!comp)continue;
-    if(comp.bars)parts.push(`<span class="kv" style="color:#e8edf5">${comp.barName}: ${fmt(comp.bars[idx]===null?null:Math.round(comp.bars[idx]*100)/100)}</span>`);
+    const fv=v=>v===null||v===undefined?"—":comp.intValues?fmt(Math.round(v))+" "+(comp.unit||""):fmt(Math.round(v*100)/100);
+    if(comp.bars)parts.push(`<span class="kv" style="color:#e8edf5">${comp.barName}: ${fv(comp.bars[idx])}</span>`);
     for(const ln of comp.lines||[]){
-      const v=ln.values[idx];
-      parts.push(`<span class="kv" style="color:${ln.color}">${ln.name}: ${v===null||v===undefined?"—":fmt(Math.round(v*100)/100)}</span>`);
+      parts.push(`<span class="kv" style="color:${ln.color}">${ln.name}: ${fv(ln.values[idx])}</span>`);
     }
   }
   return parts.join("")||'<span style="color:#8fa3ba">（未勾選指標，點齒輪設定）</span>';
@@ -269,7 +280,7 @@ function renderStockInfo(){
       <div class="k-info-grid">
         ${cell("日期",sel?esc(sel.date):"—")}${ohlc("開","open")}${ohlc("低","low")}
         <button type="button" class="k-icon-btn" id="k-gear" aria-label="技術指標設定">⚙</button>
-        ${cell("量",sel?fmt(sel.volumeLots)+kArrow(sel.volumeLots,prev?prev.volumeLots:null):"—",sel?kCls(sel.volumeLots,prev?prev.volumeLots:null):"")}
+        ${cell("量",sel?fmt(sel.volumeLots)+" 張"+kArrow(sel.volumeLots,prev?prev.volumeLots:null):"—",sel?kCls(sel.volumeLots,prev?prev.volumeLots:null):"")}
         ${ohlc("高","high")}${ohlc("收","close")}
         <button type="button" class="k-icon-btn" id="k-full" aria-label="全螢幕">⛶</button>
       </div>
@@ -388,7 +399,7 @@ function updateKCrosshair(){
     set(0,sel.date,"");
     set(1,fmt(sel.open)+kArrow(sel.open,prev?prev.close:null),kCls(sel.open,prev?prev.close:null));
     set(2,fmt(sel.low)+kArrow(sel.low,prev?prev.close:null),kCls(sel.low,prev?prev.close:null));
-    set(3,fmt(sel.volumeLots)+kArrow(sel.volumeLots,prev?prev.volumeLots:null),kCls(sel.volumeLots,prev?prev.volumeLots:null));
+    set(3,fmt(sel.volumeLots)+" 張"+kArrow(sel.volumeLots,prev?prev.volumeLots:null),kCls(sel.volumeLots,prev?prev.volumeLots:null));
     set(4,fmt(sel.high)+kArrow(sel.high,prev?prev.close:null),kCls(sel.high,prev?prev.close:null));
     set(5,fmt(sel.close)+kArrow(sel.close,prev?prev.close:null),kCls(sel.close,prev?prev.close:null));
   }
@@ -418,7 +429,7 @@ function drawKCharts(){
     const plotW=W-K_PAD_L-K_PAD_R,plotH=H-padT-padB;
     const x=i=>K_PAD_L+(i-start+0.5)*(plotW/count);
     const bw=Math.max(1,plotW/count*0.65);
-    ctx.font="11px sans-serif";
+    ctx.font="12px sans-serif";
     const panel=indSettings.panels[pi];
     const showK=panel.items.some(it=>it.id==="kline"&&it.on);
     const comps=panel.items.filter(it=>(it.on||(kForceDmi&&pi===2&&it.id==="dmi"))&&it.id!=="kline")
@@ -432,7 +443,20 @@ function drawKCharts(){
       const consider=v=>{if(v!==null&&v!==undefined&&isFinite(v)){g.lo=Math.min(g.lo,v);g.hi=Math.max(g.hi,v);}};
       if(g.name==="price"&&showK)for(let i=start;i<end;i++){
         consider(kCandles[i].high??kCandles[i].close);consider(kCandles[i].low??kCandles[i].close);}
-      for(const comp of g.comps){
+      if(g.name==="price"&&showK){
+        /* 軸以K線+均價為主體；布林帶只在主體外擴18%內影響軸，超出部分裁切顯示
+           （布林計算與數值列真值不變），避免下緣急跌造成下半空白、K線被壓扁 */
+        for(const comp of g.comps)if(comp.id!=="boll")
+          for(const ln of comp.lines||[])for(let i=start;i<end;i++)consider(ln.values[i]);
+        if(isFinite(g.lo)&&isFinite(g.hi)){
+          const span0=Math.max(g.hi-g.lo,Math.abs(g.hi)*0.02,0.01);
+          const cLo=g.lo-span0*0.18,cHi=g.hi+span0*0.18;
+          for(const comp of g.comps)if(comp.id==="boll")
+            for(const ln of comp.lines||[])for(let i=start;i<end;i++){
+              const v=ln.values[i];
+              if(v!==null&&v!==undefined&&isFinite(v))consider(Math.max(cLo,Math.min(cHi,v)));}
+        }
+      }else for(const comp of g.comps){
         if(comp.bars)for(let i=start;i<end;i++)consider(comp.bars[i]);
         for(const ln of comp.lines||[])for(let i=start;i<end;i++)consider(ln.values[i]);
       }
@@ -450,21 +474,25 @@ function drawKCharts(){
       }
       g.y=v=>padT+(g.hi-v)/(g.hi-g.lo)*plotH;
     }
+    const axisFmt=(g,v)=>g.name==="volume"||g.name==="pct"||g.name==="obv"
+      ?fmt(Math.round(v)):fmt(Math.round(v*100)/100);
     const primary=groups.values().next().value;
     if(primary){
       ctx.strokeStyle="rgba(255,255,255,.12)";ctx.lineWidth=1;ctx.fillStyle="#9fb0c3";
       for(let gg=0;gg<=3;gg++){const v=primary.lo+(primary.hi-primary.lo)*gg/3,yy=primary.y(v);
         ctx.beginPath();ctx.moveTo(K_PAD_L,yy);ctx.lineTo(K_PAD_L+plotW,yy);ctx.stroke();
-        ctx.fillText(fmt(Math.round(v*100)/100),K_PAD_L+plotW+4,yy+4);}
+        ctx.fillText(axisFmt(primary,v),K_PAD_L+plotW+4,yy+4);}
     }
-    /* 次要量級組：右側以該組第一條線顏色標上下限，讓雙軸可辨 */
+    /* 次要量級組：右側以該組顏色標上下限，與主軸標籤上下錯開不重疊；
+       pct 組加 % 區分（如成交量 37,186 與 DMI 70% 不再疊字） */
     let secRow=0;
     for(const g of groups.values()){
       if(g===primary)continue;
       const color=(g.comps[0]&&g.comps[0].lines&&g.comps[0].lines[0]&&g.comps[0].lines[0].color)||"#ffd54f";
+      const suffix=g.name==="pct"?"%":"";
       ctx.fillStyle=color;
-      ctx.fillText(fmt(Math.round(g.hi*100)/100),K_PAD_L+plotW+4,padT+10+secRow*13);
-      ctx.fillText(fmt(Math.round(g.lo*100)/100),K_PAD_L+plotW+4,padT+plotH-2-secRow*13);
+      ctx.fillText(axisFmt(g,g.hi)+suffix,K_PAD_L+plotW+4,padT+16+secRow*15);
+      ctx.fillText(axisFmt(g,g.lo)+suffix,K_PAD_L+plotW+4,padT+plotH-12-secRow*15);
       secRow++;
     }
     /* 0 軸 */
@@ -482,6 +510,7 @@ function drawKCharts(){
         if(!started){ctx.moveTo(x(i),y(v));started=true;}else ctx.lineTo(x(i),y(v));}
       ctx.stroke();};
     const priceG=groups.get("price");
+    ctx.save();ctx.beginPath();ctx.rect(K_PAD_L,padT,plotW,plotH);ctx.clip();
     if(priceG)for(const comp of priceG.comps)if(comp.band){
       ctx.beginPath();let started=false;
       for(let i=start;i<end;i++){const v=comp.band.upper[i];if(v===null)continue;
@@ -501,9 +530,9 @@ function drawKCharts(){
         const top=y(Math.max(c.open??c.close,c.close)),bot=y(Math.min(c.open??c.close,c.close));
         ctx.fillRect(x(i)-bw/2,top,bw,Math.max(1,bot-top));}
       ctx.fillStyle="#ff8a80";
-      ctx.fillText(fmt(kCandles[hiI].high??kCandles[hiI].close),x(hiI)-14,y(kCandles[hiI].high??kCandles[hiI].close)-4);
+      ctx.fillText(fmt(kCandles[hiI].high??kCandles[hiI].close),Math.max(K_PAD_L,Math.min(x(hiI)-14,K_PAD_L+plotW-44)),Math.max(padT+12,y(kCandles[hiI].high??kCandles[hiI].close)-4));
       ctx.fillStyle="#69f0ae";
-      ctx.fillText(fmt(kCandles[loI].low??kCandles[loI].close),x(loI)-14,y(kCandles[loI].low??kCandles[loI].close)+14);
+      ctx.fillText(fmt(kCandles[loI].low??kCandles[loI].close),Math.max(K_PAD_L,Math.min(x(loI)-14,K_PAD_L+plotW-44)),Math.min(padT+plotH-4,y(kCandles[loI].low??kCandles[loI].close)+14));
     }
     for(const comp of comps)if(comp.bars){
       const g=groups.get(comp.group||comp.id),y=g.y;
@@ -520,17 +549,30 @@ function drawKCharts(){
       const g=groups.get(comp.group||comp.id);
       for(const ln of comp.lines||[])drawLine(ln.values,ln.color,g.y);
     }
+    ctx.restore();
     if(kCross!==null&&selIdx>=start&&selIdx<end){
       ctx.strokeStyle="rgba(255,255,255,.65)";ctx.setLineDash([4,3]);
       ctx.beginPath();ctx.moveTo(x(selIdx),padT);ctx.lineTo(x(selIdx),padT+plotH);ctx.stroke();
       ctx.setLineDash([]);
     }
     if(padB>=18){
+      /* 日期軸 4-5 個刻度（起訖+中間），依寬度跳過會重疊的標籤 */
       ctx.fillStyle="#9fb0c3";
-      const first=kCandles[start].date,lastD=kCandles[end-1].date;
-      ctx.fillText(first.slice(5),K_PAD_L,H-4);
-      const t=lastD.slice(5);
-      ctx.fillText(t,K_PAD_L+plotW-ctx.measureText(t).width,H-4);
+      const tickN=plotW>=300?5:4;
+      let lastRight=-Infinity;
+      for(let tI=0;tI<tickN;tI++){
+        const idx=start+Math.round((count-1)*tI/(tickN-1));
+        const d=kCandles[idx].date;
+        const label=d.length>10?d.slice(5,16):d.slice(5);
+        const w=ctx.measureText(label).width;
+        let tx=x(idx)-w/2;
+        if(tI===0)tx=K_PAD_L;
+        if(tI===tickN-1)tx=K_PAD_L+plotW-w;
+        tx=Math.max(K_PAD_L,Math.min(K_PAD_L+plotW-w,tx));
+        if(tx<lastRight+6&&tI!==tickN-1)continue;
+        ctx.fillText(label,tx,H-4);
+        lastRight=tx+w;
+      }
     }
   }
 }
