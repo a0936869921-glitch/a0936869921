@@ -324,7 +324,11 @@
   .k-info-grid .si-cell{background:#05080f}
   .k-icon-btn{min-height:48px;border:0;background:#101a2c;color:#fff;font-size:24px;cursor:pointer}
   .k-panel{margin-top:8px}
-  .k-values{font-size:.9rem;line-height:1.55;min-height:1.4em;word-break:break-all}
+  .k-values{font-size:.9rem;line-height:1.55;min-height:1.4em}
+  .k-values .kv{display:inline-block;white-space:nowrap;margin-right:14px}
+  .k-step button{min-width:48px;padding:8px 6px;font-size:20px;font-weight:700}
+  .k-step input[type=date]{font:inherit;font-size:16px;min-height:48px;flex:1;min-width:118px;padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:#101a2c;color:#e8edf5;color-scheme:dark}
+  .k-pos{color:#9fb0c3;font-size:.92rem;margin:6px 0 0}
   .k-canvas{width:100%;display:block;background:#05080f;border-radius:6px;touch-action:pan-y}
   .k-main{height:270px}.k-sub{height:112px}
   .k-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 2px;color:#9fb0c3}
@@ -439,7 +443,7 @@
     <label><input type="checkbox" id="ind-enabled"> 啟用</label>
   </div>
   <div id="ind-rows"></div>
-  <div class="notes"><p>線圖1是主圖（K線/均價/布林），線圖2、線圖3是副圖；勾選的指標會真的畫出來，多選時同區塊疊加。設定存在這支手機，↺ 可還原預設。</p></div>
+  <div class="notes"><p>線圖1、線圖2、線圖3可以新增的內容一樣，任一指標都能加到任一線圖；勾選的指標會真的畫出來，量級不同的指標同圖時用各自量尺（雙軸，右側彩色數字是該指標上下限）。設定存在這支手機，↺ 可還原預設。</p></div>
 </div>
 
 <section id="panel-lookup" hidden>
@@ -1757,11 +1761,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.5"></script>
+<script src="/kchart.js?v=2026-12-15.6"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.5";
+const APP_VERSION = "2026-12-15.6";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
