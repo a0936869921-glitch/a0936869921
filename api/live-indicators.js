@@ -1,11 +1,14 @@
 // CK誌台股天書 — OBV / 布林候選股盤中即時報價（Vercel serverless function）
-// 候選股 = indicators.json 三份盤後篩選清單（OBV 上升 / 布林下緣 / 布林上緣）去重。
+// 候選股 = indicators.json 三份盤後篩選清單（OBV 上升 / 布林下緣 / 布林上緣）
+// + dmi.json 四份 DMI 名單（黃金/死亡/即將黃金/即將死亡交叉）去重。
 // 資料來源：證交所 MIS 即時行情為主（免金鑰）；MIS 缺漏/失敗時才用
 // Yahoo Finance 備援補價格/累積量/昨收（免註冊免金鑰，上限與並行見下）。
 // Yahoo 沒有最新一筆張數，備援列 lastLots=null。本檔案不包含任何金鑰。
 // 單檔抓不到資料時標示 available:false，不讓整支 API 失敗。
 
 const indicators = require("../indicators.json");
+let dmiLists = {};
+try { dmiLists = require("../dmi.json"); } catch (_) { dmiLists = {}; }
 
 // 已知在 MIS 是 tse_ 前綴（即使分類上屬上櫃熱門）
 const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]);
@@ -14,6 +17,11 @@ function candidates() {
   const byCode = new Map();
   for (const key of ["obv_uptrend", "bollinger_lower", "bollinger_upper"]) {
     for (const r of indicators[key] || []) {
+      if (!byCode.has(r.code)) byCode.set(r.code, r);
+    }
+  }
+  for (const key of ["golden", "death", "near_golden", "near_death"]) {
+    for (const r of dmiLists[key] || []) {
       if (!byCode.has(r.code)) byCode.set(r.code, r);
     }
   }

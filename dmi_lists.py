@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DMI 黃金交叉 / 死亡交叉名單產生器（每日收盤後）。
+"""DMI 黃金交叉 / 死亡交叉 / 即將交叉名單產生器（每日收盤後）。
 
 資料：官方日線快取 daily_cache（收盤/量）+ daily_ohlc_cache（高/低），
 來源 TWSE MI_INDEX + TPEx 每日收盤行情（官方、免金鑰）；OHLC 快取不足時
@@ -10,6 +10,9 @@ TR、+DM/-DM 以 Wilder 平滑 14（含第 0 根 TR=H-L、DM=0 一起平滑，
 DX 未定義處補 0 參與 EMA）。
 名單：交叉發生在最近 3 個交易日內（含 as_of 當日）；
 黃金交叉 +DI 由下往上穿越 -DI，死亡交叉反之；同檔取最近一次交叉。
+即將黃金/死亡交叉：尚未交叉，差距 |+DI - -DI| <= 8，且差值近 5 個交易日
+斜率朝交叉方向、5 步中至少 3 步同向，依斜率推估 5 個交易日內可能交叉；
+已在黃金/死亡名單者不重複列入即將類。推估非保證。
 範圍：4 碼普通股、排除金融保險業（financial_excluded.json）、
 20 日均量 >= 200 張；依 ADX 由高到低排序。
 輸出 staging/dmi.json；舊名單先存 dmi_history/<as_of>.json，保留 30 天。
@@ -29,6 +32,10 @@ ADX_EMA = 6
 MIN_DAYS = 60
 MAX_WINDOW = 120
 CROSS_WINDOW = 3
+NEAR_GAP_MAX = 8.0
+NEAR_EST_DAYS = 5.0
+NEAR_SLOPE_DAYS = 5
+NEAR_CONSISTENT_STEPS = 3
 RETENTION_DAYS = 30
 
 
@@ -236,7 +243,7 @@ def archive_and_prune(staging, new_as_of):
     return dates
 
 
-def generate(staging=STAGING, target=None):
+def generate(staging=STAGING, target=None, window_days=MAX_WINDOW):
     cache_dir = find_cache_dir()
     ohlc_dir = os.path.join(os.path.dirname(cache_dir), "daily_ohlc_cache")
     days = sorted(fn[:-5] for fn in os.listdir(cache_dir)
@@ -248,7 +255,7 @@ def generate(staging=STAGING, target=None):
         days = [d for d in days if d <= target]
     if len(days) < MIN_DAYS:
         raise RuntimeError(f"日線快取不足 {MIN_DAYS} 天（{len(days)}），保留舊 DMI 名單")
-    window = days[-MAX_WINDOW:]
+    window = days[-window_days:]
     as_of = window[-1]
     prefetch_ohlc(window, ohlc_dir)
     daily, ohlc = [], []
@@ -275,6 +282,7 @@ def generate(staging=STAGING, target=None):
             s["pts"].append((idx, hl[0], hl[1], close))
     last_idx = len(window) - 1
     golden, death = [], []
+    near_golden, near_death = [], []
     scanned = 0
     for code, s in series.items():
         pts = s["pts"]
@@ -312,32 +320,75 @@ def generate(staging=STAGING, target=None):
             if p_prev >= m_prev and p_now < m_now:
                 cross = ("death", back, j)
                 break
-        if not cross:
-            continue
-        kind, days_ago, j = cross
         close = pts[-1][3]
         pdi, mdi, adx = dmi[-1]
-        row = {
+        base = {
             "code": code, "name": s["name"], "market": s["market"],
             "close": close,
             "change_pct": round((close / prev_rec[2] - 1) * 100, 2),
             "plus_di": round(pdi, 2), "minus_di": round(mdi, 2),
             "adx": round(adx, 2),
+            "strength": strength_label(adx),
+            "avg_volume_lots_20d": round(avg_vol20, 1),
+        }
+        if not cross:
+            # 即將交叉：差值近 5 日斜率推估（須與交易日逐日對齊）
+            n = NEAR_SLOPE_DAYS + 1
+            if len(pts) >= n and all(pts[len(pts) - n + k][0] == last_idx - NEAR_SLOPE_DAYS + k
+                                     for k in range(n)) and all(
+                    dmi[len(pts) - n + k] is not None for k in range(n)):
+                diffs = [dmi[len(pts) - n + k][0] - dmi[len(pts) - n + k][1]
+                         for k in range(n)]
+                slope = (diffs[-1] - diffs[0]) / NEAR_SLOPE_DAYS
+                gap = abs(diffs[-1])
+                up_steps = sum(1 for a, b in zip(diffs, diffs[1:]) if b > a)
+                dn_steps = sum(1 for a, b in zip(diffs, diffs[1:]) if b < a)
+                kind = None
+                if diffs[-1] < 0 and slope > 0 and up_steps >= NEAR_CONSISTENT_STEPS:
+                    kind = "near_golden"
+                elif diffs[-1] > 0 and slope < 0 and dn_steps >= NEAR_CONSISTENT_STEPS:
+                    kind = "near_death"
+                if kind and gap <= NEAR_GAP_MAX and slope != 0:
+                    est = gap / abs(slope)
+                    if est <= NEAR_EST_DAYS:
+                        row = dict(base)
+                        row.update({
+                            "gap": round(gap, 2),
+                            "diff_5d_ago": round(diffs[0], 2),
+                            "slope_per_day": round(slope, 2),
+                            "consistent_steps": up_steps if kind == "near_golden" else dn_steps,
+                            "est_days": round(max(est, 0.1), 1),
+                            "trend_note": (
+                                f"差距由 5 日前 {abs(diffs[0]):.2f} 縮小到 {gap:.2f}，"
+                                f"近 5 日差值平均每日{'上升' if slope > 0 else '下降'} {abs(slope):.2f}，"
+                                f"照此趨勢推估約 {max(est, 0.1):.1f} 個交易日內可能"
+                                f"{'黃金' if kind == 'near_golden' else '死亡'}交叉（推估非保證）"),
+                        })
+                        (near_golden if kind == "near_golden" else near_death).append(row)
+            continue
+        kind, days_ago, j = cross
+        row = dict(base)
+        row.update({
             "cross_date": window[last_idx - days_ago],
             "days_ago": days_ago,
             "cross_plus_di": round(dmi[j][0], 2),
             "cross_minus_di": round(dmi[j][1], 2),
             "prev_plus_di": round(dmi[j - 1][0], 2),
             "prev_minus_di": round(dmi[j - 1][1], 2),
-            "strength": strength_label(adx),
-            "avg_volume_lots_20d": round(avg_vol20, 1),
-        }
+        })
         (golden if kind == "golden" else death).append(row)
+    crossed_codes = {r["code"] for r in golden + death}
+    near_golden = [r for r in near_golden if r["code"] not in crossed_codes]
+    near_death = [r for r in near_death if r["code"] not in crossed_codes]
     golden.sort(key=lambda r: -r["adx"])
     death.sort(key=lambda r: -r["adx"])
-    if scanned < 500 or not (0 < len(golden) + len(death) <= 600):
+    near_golden.sort(key=lambda r: (r["est_days"], r["gap"], -r["adx"]))
+    near_death.sort(key=lambda r: (r["est_days"], r["gap"], -r["adx"]))
+    total = len(golden) + len(death) + len(near_golden) + len(near_death)
+    if scanned < 500 or not (0 < len(golden) + len(death) <= 600) or total > 900:
         raise RuntimeError(f"DMI 檔數異常（掃描 {scanned}、黃金 {len(golden)}、"
-                           f"死亡 {len(death)}），保留舊名單")
+                           f"死亡 {len(death)}、即將黃金 {len(near_golden)}、"
+                           f"即將死亡 {len(near_death)}），保留舊名單")
     payload = {
         "as_of": as_of,
         "generated_at": datetime.now(TW_TZ).isoformat(timespec="seconds"),
@@ -349,12 +400,16 @@ def generate(staging=STAGING, target=None):
             "dmi": "DMI(14,6)，與天書技術分析 DMI 同口徑：+DI/-DI 為 14 日 Wilder 平滑（+DI 看多方力道、-DI 看空方力道），ADX 為 DX 的 EMA6 平滑，看趨勢強弱（不分方向）。",
             "golden_cross": "黃金交叉：+DI 由下往上穿越 -DI，多方力道剛轉強於空方；交叉發生在最近 3 個交易日內（含當日）。",
             "death_cross": "死亡交叉：+DI 由上往下穿越 -DI，空方力道剛轉強於多方；交叉發生在最近 3 個交易日內（含當日）。",
+            "near_golden_cross": "即將黃金交叉：尚未交叉（+DI 仍低於 -DI），差距 <= 8，差值（+DI - -DI）近 5 個交易日平均斜率向上、5 步中至少 3 步上升，依斜率推估 5 個交易日內可能黃金交叉；依推估天數近到遠排序。推估非保證，趨勢一變就可能不交叉。",
+            "near_death_cross": "即將死亡交叉：尚未交叉（+DI 仍高於 -DI），差距 <= 8，差值（+DI - -DI）近 5 個交易日平均斜率向下、5 步中至少 3 步下降，依斜率推估 5 個交易日內可能死亡交叉；依推估天數近到遠排序。推估非保證，趨勢一變就可能不交叉。",
             "strength": "ADX >= 25 趨勢強；20-25 趨勢形成；< 20 趨勢弱（盤整中交叉較易反覆）。名單依 ADX 由高到低排序。",
             "days_ago": "days_ago 0 = as_of 當日交叉，1 = 前一交易日，2 = 前二交易日；cross_plus_di/cross_minus_di 為交叉日數值，prev_* 為交叉前一交易日數值。",
         },
-        "counts": {"golden": len(golden), "death": len(death)},
+        "counts": {"golden": len(golden), "death": len(death), "near_golden": len(near_golden), "near_death": len(near_death)},
         "golden": golden,
         "death": death,
+        "near_golden": near_golden,
+        "near_death": near_death,
     }
     hist_dates = archive_and_prune(staging, as_of)
     out_path = os.path.join(staging, "dmi.json")
@@ -371,9 +426,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--staging", default=STAGING)
     ap.add_argument("--as-of", default=None)
+    ap.add_argument("--window-days", type=int, default=MAX_WINDOW)
     args = ap.parse_args()
     try:
-        print(json.dumps(generate(args.staging, args.as_of), ensure_ascii=False))
+        print(json.dumps(generate(args.staging, args.as_of, args.window_days), ensure_ascii=False))
         return 0
     except Exception as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
