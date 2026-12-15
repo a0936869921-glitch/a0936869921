@@ -110,6 +110,15 @@
   .dt-score { margin-left: auto; font-weight: 800; }
   .dt-meta { display: block; margin-top: 3px; line-height: 1.55; overflow-wrap: anywhere; }
   .dt-reasons { display: block; margin-top: 2px; color: #888; font-size: .9rem; }
+  .dt-toolbar { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+  #dt-refresh { font: inherit; font-size: 16px; font-weight: 700; min-height: 48px;
+            padding: 10px 22px; border-radius: 10px; border: 1px solid #e65100;
+            background: #e65100; color: #fff; cursor: pointer; flex-shrink: 0;
+            touch-action: manipulation; }
+  #dt-refresh:disabled { opacity: .55; cursor: default; }
+  #dt-refresh-status { color: #888; font-size: .92rem; overflow-wrap: anywhere; }
+  .dt-section-head { font-size: 1.05rem; font-weight: 800; margin: 14px 0 2px; }
+  .dt-section-sub { color: #888; font-size: .9rem; margin: 0 0 6px; line-height: 1.5; }
   .up { color: #d32f2f; } .down { color: #2e7d32; }
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
@@ -362,7 +371,7 @@
   <button type="button" data-tab="large" class="active" aria-label="大單監控" title="大單監控"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><span>大單</span></button>
   <button type="button" data-tab="watch" aria-label="自選" title="自選"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.7l-5.4 2.9 1.1-6L3.2 9.4l6.1-.8z"/></svg><span>自選</span></button>
   <button type="button" data-tab="trend" aria-label="趨勢分析（OBV／布林／DMI）" title="趨勢分析"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>趨勢分析</span></button>
-  <button type="button" data-tab="daytrade" aria-label="當沖推薦名單" title="當沖推薦名單"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span>當沖</span></button>
+  <button type="button" data-tab="daytrade" aria-label="單沖標的與當沖推薦" title="單沖標的與當沖推薦"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span>單沖</span></button>
   <button type="button" data-tab="list" aria-label="個股列表" title="個股列表"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="4.5" cy="18" r="1.6"/></svg><span>列表</span></button>
   <button type="button" data-tab="lookup" aria-label="個股查詢" title="個股查詢"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>查詢</span></button>
   <button type="button" data-tab="alerts" aria-label="提醒" title="提醒"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 5-2 6-2 6h16s-2-1-2-6a6 6 0 0 0-6-6ZM10 19a2.2 2.2 0 0 0 4 0"/></svg><span>提醒</span></button>
@@ -530,7 +539,15 @@
 </section>
 
 <section id="panel-daytrade" hidden>
-  <div class="summary" id="dt-summary">載入當沖推薦中…</div>
+  <div class="dt-toolbar">
+    <button type="button" id="dt-refresh">更新</button>
+    <span id="dt-refresh-status">點更新抓最新單沖標的</span>
+  </div>
+  <div class="summary" id="dt-summary">載入單沖標的中…</div>
+  <h3 class="dt-section-head">最新爆量標的</h3>
+  <p class="dt-section-sub" id="dt-burst-sub"></p>
+  <div id="dt-burst-list"></div>
+  <h3 class="dt-section-head">當沖推薦排行</h3>
   <div id="dt-list"></div>
   <div class="notes" id="dt-notes"></div>
 </section>
@@ -645,45 +662,90 @@ setInterval(() => {
   if (currentTab === "daytrade") loadDaytrade();
 }, 30000);
 
-/* 當沖推薦名單：資料排行（量能/波動/流動性評分），非買賣建議 */
-async function loadDaytrade() {
+/* 單沖分頁：最新爆量標的＋當沖推薦排行（資料排行，非買賣建議） */
+let dtLoading = false;
+let dtCooldownUntil = 0;
+function dtRow(q, extraMeta) {
+  const cls = q.changePct > 0 ? "up" : q.changePct < 0 ? "down" : "";
+  const sign = q.changePct > 0 ? "+" : "";
+  return `<button type="button" class="dt-item" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">` +
+    `<span class="dt-head"><span class="dt-rank">${q.rank}</span>` +
+    `<span class="dt-name">${esc(q.code)} ${esc(q.name)}</span>` +
+    (q.source === "yahoo" ? '<span class="badge obv">備援</span>' : "") +
+    (q.score !== undefined ? `<span class="dt-score">評分 ${fmt(q.score)}</span>` : "") +
+    `</span>` +
+    `<span class="dt-meta">${fmt(q.price)} 元 <span class="${cls}">${sign}${fmt(q.changePct)}%</span>` +
+    `｜振幅 ${fmt(q.amplitudePct)}%｜量 ${fmt(q.totalLots)} 張｜量比 ${fmt(q.volumeRatio)} 倍` +
+    extraMeta +
+    `｜成交 ${fmt(q.amountYi)} 億元｜市值 ${fmt(Math.round(q.marketCapYi))} 億元</span>` +
+    `<span class="dt-reasons">理由：${(q.reasons || []).map(esc).join("、") || "綜合排行"}` +
+    (q.scoreParts ? `（流動性 ${fmt(q.scoreParts.liquidity)}／波動 ${fmt(q.scoreParts.volatility)}／量比 ${fmt(q.scoreParts.volumeRatio)}／趨勢 ${fmt(q.scoreParts.trend)}／市值價格 ${fmt(q.scoreParts.capPrice)}）` : "") +
+    `</span></button>`;
+}
+async function loadDaytrade(force) {
+  if (dtLoading) return;
+  const btn = document.getElementById("dt-refresh");
+  const status = document.getElementById("dt-refresh-status");
   const summary = document.getElementById("dt-summary");
+  if (force && Date.now() < dtCooldownUntil) {
+    status.textContent = `剛更新過，${Math.ceil((dtCooldownUntil - Date.now()) / 1000)} 秒後可再更新（防撞牆）`;
+    return;
+  }
+  dtLoading = true;
+  btn.disabled = true;
+  btn.textContent = "更新中…";
+  if (force) status.textContent = "抓取最新資料中…";
   try {
-    const r = await fetch("/api/daytrade");
+    const r = await fetch(force ? "/api/daytrade?force=1" : "/api/daytrade",
+      { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const data = await r.json();
     const scrollState = captureScroll();
+    const upd = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
     summary.textContent =
-      `當沖推薦前 ${data.ranked.length} 名｜${data.marketStatus}｜更新 ${new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false })}` +
+      `單沖標的｜${data.marketStatus}｜更新 ${upd}` +
       `｜基準日 ${data.baselineAsOf}｜候選池 ${data.poolCount} 檔、取得 ${data.checkedCount} 檔` +
       (data.missingCount ? `、缺漏 ${data.missingCount} 檔` : "") +
       (data.fallback && data.fallback.used ? `、Yahoo 備援 ${data.sourceCounts.yahoo} 檔` : "") +
-      `｜每 30 秒更新`;
+      `｜每 30 秒自動更新`;
+    document.getElementById("dt-burst-sub").textContent = data.burstCriteria || "";
+    const burst = data.burst || [];
+    document.getElementById("dt-burst-list").innerHTML = burst.length
+      ? burst.map((q) => dtRow(q,
+          q.deltaLots !== null && q.deltaLots !== undefined
+            ? `｜區間 +${fmt(q.deltaLots)} 張（${fmt(q.intervalSec)} 秒）｜爆量 ${fmt(q.burstRatio)} 倍`
+            : "")).join("")
+      : `<div class="notes"><p>目前無符合爆量門檻的標的，按更新或等自動刷新再看。</p></div>`;
     document.getElementById("dt-list").innerHTML = data.ranked.length
-      ? data.ranked.map((q) => {
-          const cls = q.changePct > 0 ? "up" : q.changePct < 0 ? "down" : "";
-          const sign = q.changePct > 0 ? "+" : "";
-          return `<button type="button" class="dt-item" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">` +
-            `<span class="dt-head"><span class="dt-rank">${q.rank}</span>` +
-            `<span class="dt-name">${esc(q.code)} ${esc(q.name)}</span>` +
-            (q.source === "yahoo" ? '<span class="badge obv">備援</span>' : "") +
-            `<span class="dt-score">評分 ${fmt(q.score)}</span></span>` +
-            `<span class="dt-meta">${fmt(q.price)} 元 <span class="${cls}">${sign}${fmt(q.changePct)}%</span>` +
-            `｜振幅 ${fmt(q.amplitudePct)}%｜量 ${fmt(q.totalLots)} 張｜量比 ${fmt(q.volumeRatio)} 倍` +
-            `｜成交 ${fmt(q.amountYi)} 億元｜市值 ${fmt(Math.round(q.marketCapYi))} 億元</span>` +
-            `<span class="dt-reasons">入選理由：${q.reasons.map(esc).join("、") || "綜合評分"}（流動性 ${fmt(q.scoreParts.liquidity)}／波動 ${fmt(q.scoreParts.volatility)}／量比 ${fmt(q.scoreParts.volumeRatio)}／趨勢 ${fmt(q.scoreParts.trend)}／市值價格 ${fmt(q.scoreParts.capPrice)}）</span></button>`;
-        }).join("")
+      ? data.ranked.map((q) => dtRow(q, "")).join("")
       : `<div class="notes"><p>目前無符合門檻的標的（盤初量能未達門檻時可能暫時空白）。</p></div>`;
     document.getElementById("dt-notes").innerHTML =
       `<p>${esc(data.criteria)}</p><p>${esc(data.disclaimer)}</p>` +
-      `<p>點任一檔看技術分析，返回會回到當沖分頁原位置。銀行/證券/金控/保險/期貨/票券等金融股已排除（官方產業別17金融保險業40檔，與單沖爆量同一口徑）。</p>`;
+      `<p>聊天單沖爆量回報只在開盤 09:00-09:15；09:15 後在此分頁按「更新」看最新標的。點任一檔看技術分析，返回會回到單沖分頁原位置。銀行/證券/金控/保險/期貨/票券等金融股已排除（官方產業別17金融保險業40檔，與單沖爆量同一口徑）。</p>`;
     restoreScroll(scrollState);
+    if (force) {
+      dtCooldownUntil = Date.now() + 10000;
+      status.textContent = data.forceThrottled
+        ? `資料已是最新（${upd}），${data.forceRetryAfterSec || 10} 秒後可強制重抓`
+        : `已更新 ${upd}`;
+    } else {
+      status.textContent = `上次更新 ${upd}，點更新抓最新`;
+    }
   } catch (e) {
-    summary.innerHTML = `<span class="error">當沖推薦載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;
+    // 失敗保留舊資料，只在狀態列顯示原因
+    status.innerHTML = `<span class="error">更新失敗：${esc(e.message)}，保留舊資料，稍後再按更新。</span>`;
+    if (!document.getElementById("dt-list").innerHTML) {
+      summary.innerHTML = `<span class="error">單沖標的載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;
+    }
+  } finally {
+    dtLoading = false;
+    btn.disabled = false;
+    btn.textContent = "更新";
   }
 }
-document.getElementById("dt-list").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-code]");
+document.getElementById("dt-refresh").addEventListener("click", () => loadDaytrade(true));
+document.getElementById("panel-daytrade").addEventListener("click", (e) => {
+  const btn = e.target.closest(".dt-item[data-code]");
   if (!btn) return;
   openStockTechnical(btn.dataset.code, btn.dataset.name);
 });
@@ -1695,11 +1757,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.4"></script>
+<script src="/kchart.js?v=2026-12-15.5"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.4";
+const APP_VERSION = "2026-12-15.5";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;

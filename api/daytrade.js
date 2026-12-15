@@ -24,6 +24,10 @@ const MIS_CONCURRENCY = 6;
 const YAHOO_MAX = 40;
 let cachedPayload = null;
 let cachedAt = 0;
+// 最新爆量標的：伺服器快取快照差分（前次累積量 vs 本次），標示實際間隔。
+// serverless 實例不保證存活，無前次快照時退回今日量比排行並如實標示口徑。
+let prevSnapshot = null; // { at: ms, lots: Map code->totalLots }
+const FORCE_MIN_MS = 10000; // 更新按鈕強制抓取最小間隔，防撞牆
 
 function num(v) {
   const n = parseFloat(v);
@@ -199,9 +203,14 @@ function scoreQuote(q, elapsedFrac) {
 
 module.exports = async (req, res) => {
   try {
-    if (cachedPayload && Date.now() - cachedAt < CACHE_MS) {
-      res.setHeader("Cache-Control", "s-maxage=55, stale-while-revalidate=60");
-      res.status(200).json(cachedPayload);
+    const force = req.query && (req.query.force === "1" || req.query.force === "true");
+    const cacheAge = Date.now() - cachedAt;
+    if (cachedPayload && cacheAge < (force ? FORCE_MIN_MS : CACHE_MS)) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).json(force
+        ? { ...cachedPayload, forceThrottled: true,
+            forceRetryAfterSec: Math.ceil((FORCE_MIN_MS - cacheAge) / 1000) }
+        : cachedPayload);
       return;
     }
     const list = pool();
@@ -267,8 +276,62 @@ module.exports = async (req, res) => {
         source: q.source, time: q.time, date: q.date,
       }));
 
+    // 最新爆量標的（與聊天版 1分/5分序列判定口徑不同，頁面標明）：
+    // 有前次快照且間隔 20 秒~15 分鐘時，用累積量差分算區間量與爆量倍數
+    // （區間每分鐘量 / 20日均量換算的平均每分鐘量）；否則退回今日量比排行。
+    const scoredAll = eligible.map((q) => ({ ...q, ...scoreQuote(q, elapsedFrac) }));
+    const nowMs = Date.now();
+    const snapAgeSec = prevSnapshot ? Math.round((nowMs - prevSnapshot.at) / 1000) : null;
+    let burstMode = "volume_ratio";
+    let burst = [];
+    if (prevSnapshot && snapAgeSec >= 20 && snapAgeSec <= 900) {
+      burstMode = "snapshot_diff";
+      burst = scoredAll.map((q) => {
+        const prevLots = prevSnapshot.lots.get(q.code);
+        if (prevLots === undefined) return null;
+        const deltaLots = q.totalLots - prevLots;
+        const perMin = deltaLots / (snapAgeSec / 60);
+        const avgPerMin = Math.max(q.avgLots20 / 270, 0.1);
+        const burstRatio = perMin / avgPerMin;
+        return { q, deltaLots, burstRatio };
+      }).filter((x) => x && x.deltaLots >= 50 && x.burstRatio >= 2)
+        .sort((a, b) => (b.burstRatio * Math.log10(1 + b.deltaLots)) -
+                        (a.burstRatio * Math.log10(1 + a.deltaLots)))
+        .slice(0, 10)
+        .map((x, idx) => ({
+          rank: idx + 1, code: x.q.code, name: x.q.name, market: x.q.market,
+          price: x.q.price, changePct: x.q.changePct,
+          amplitudePct: x.q.amplitudePct, totalLots: x.q.totalLots,
+          deltaLots: x.deltaLots, intervalSec: snapAgeSec,
+          burstRatio: Math.round(x.burstRatio * 100) / 100,
+          volumeRatio: x.q.volumeRatio, amountYi: x.q.amountYi,
+          marketCapYi: x.q.marketCapYi, reasons: x.q.reasons,
+          source: x.q.source, time: x.q.time,
+        }));
+    }
+    if (burstMode === "volume_ratio") {
+      burst = scoredAll.filter((q) => q.volumeRatio >= 1.5)
+        .sort((a, b) => b.volumeRatio - a.volumeRatio)
+        .slice(0, 10)
+        .map((q, idx) => ({
+          rank: idx + 1, code: q.code, name: q.name, market: q.market,
+          price: q.price, changePct: q.changePct,
+          amplitudePct: q.amplitudePct, totalLots: q.totalLots,
+          deltaLots: null, intervalSec: null, burstRatio: null,
+          volumeRatio: q.volumeRatio, amountYi: q.amountYi,
+          marketCapYi: q.marketCapYi, reasons: q.reasons,
+          source: q.source, time: q.time,
+        }));
+    }
+    prevSnapshot = { at: nowMs,
+      lots: new Map(quotes.map((q) => [q.code, q.totalLots])) };
+
     const payload = {
       updatedAt: new Date().toISOString(),
+      burst, burstMode, burstIntervalSec: burstMode === "snapshot_diff" ? snapAgeSec : null,
+      burstCriteria: burstMode === "snapshot_diff"
+        ? `最新爆量標的：與前次快照（${snapAgeSec} 秒前）累積量差分，區間量>=50張且區間每分鐘量>=20日平均每分鐘量2倍，依倍數與量排序前10。與聊天版09:00-09:15的1分/5分爆量定義不同。`
+        : "最新爆量標的：尚無前次快照可差分，暫以今日量比（今日量/20日均量依盤中進度推估）>=1.5倍排行前10；按更新或等自動刷新後將改用快照差分。與聊天版09:00-09:15的1分/5分爆量定義不同。",
       baselineAsOf: baseline.as_of,
       indicatorsAsOf: indicators.as_of,
       intraday,

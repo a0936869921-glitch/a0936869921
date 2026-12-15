@@ -576,14 +576,16 @@ def main(argv=None):
     dry_run = "--dry-run" in argv
     force = "--force" in argv
     now = datetime.now(TW_TZ)
-    # 頻率：09:00-09:15 每分鐘；09:15 後每5分鐘（整5分，與既有監控錯開）
+    # 聊天回報只到 09:15（使用者 2026-12-15 指定）：09:00-09:15 每分鐘掃描回報；
+    # 09:15 後停止取樣與回報（省 MIS/Fugle 額度），最新標的改由天書單沖分頁更新按鈕查詢。
+    # state 跨日重置，隔日開盤照常。--force 僅供手動測試，不受此 gate。
     start_mono = time.monotonic()
     mins = now.hour * 60 + now.minute
     opening = mins < 9 * 60 + 15 or os.environ.get("BURST_OPENING_TEST") == "1"
-    sampling_mode = "1m_opening" if opening else "5m"
+    sampling_mode = "1m_opening" if opening else "after_0915_off"
     budget = BUDGET_OPENING if opening else BUDGET_NORMAL
-    if not force and sampling_mode == "5m" and now.minute % 5 != 0:
-        print(json.dumps({"wake": False, "reason": "gated_5min",
+    if not force and not opening:
+        print(json.dumps({"wake": False, "reason": "after_0915_chat_report_off",
                           "sampling_mode": sampling_mode}, ensure_ascii=False))
         return 0
     now_ts = int(now.timestamp())
