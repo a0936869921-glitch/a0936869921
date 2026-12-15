@@ -241,7 +241,7 @@ function renderStockInfo(){
   const cell=(label,val,c)=>`<div class="si-cell"><dt>${label}</dt><dd class="${c||""}">${val}</dd></div>`;
   const ohlc=(label,key)=>sel?cell(label,fmt(sel[key])+kArrow(sel[key],prev?prev.close:null),kCls(sel[key],prev?prev.close:null)):cell(label,"—");
   computeAllIndicators();
-  const stepHtml=kCandles.length?`<div class="k-controls k-step">
+  const stepHtml=kCandles.length?`<div class="k-step">
           <button type="button" data-kstep="-10" aria-label="往前10根">«</button>
           <button type="button" data-kstep="-1" aria-label="往前1根">‹</button>
           <input type="date" id="k-date" aria-label="選擇日期" value="${sel?esc(sel.date.slice(0,10)):""}"
@@ -275,10 +275,6 @@ function renderStockInfo(){
       </div>
       ${kError?`<div class="si-meta error">K線載入失敗：${esc(kError)} <button type="button" id="k-retry">重試</button></div>`:
         kCandles.length?`<div id="k-chart-wrap">${panelsHtml}</div>
-        <div class="k-controls k-update-row">
-          <button type="button" id="k-update" class="k-update-btn" ${kUpdating?"disabled":""}>${kUpdating?"更新中…":"更新（最新資訊）"}</button>
-          <span id="k-update-status">${esc(kUpdateStatus)}</span>
-        </div>
         <div class="si-legend">‹ › 一格一格跳、« » 跳 10 根（長按連續跳），或選日期直接跳到該日；左右拖曳圖表看更早／更晚線型，十字線與開高低收量同步。紅漲綠跌。</div>`
         :`<div class="si-meta" style="min-height:240px;padding-top:16px">${kLoading?"載入K線中…":"尚無K線資料"}</div>`}
     </div>`;
@@ -316,8 +312,6 @@ function bindStockInfoEvents(){
     const box=document.getElementById("stock-info-box");
     if(box&&box.requestFullscreen)box.requestFullscreen().catch(()=>{});
   });
-  const upd=document.getElementById("k-update");
-  if(upd)upd.addEventListener("click",refreshStockLatest);
   document.querySelectorAll("[data-kstep]").forEach(b=>{
     const delta=Number(b.dataset.kstep);let timer=null,delay=null;
     const stop=()=>{if(timer)clearInterval(timer);if(delay)clearTimeout(delay);timer=delay=null;};
