@@ -29,10 +29,26 @@ OUT_PATH = os.path.join(os.path.dirname(__file__), "large_order_latest.json")
 THRESHOLD_LOTS = 300  # 張
 FUGLE_MAX_PER_RUN = 20  # 每輪最多確認檔數 (免費 60 次/分，節流保護額度)
 FUGLE_INTERVAL_SEC = 1.1
-BANK_CODES = {"2881","2882","2886","2891","2892","2883"}  # 銀行/金控股
-PRICE_CAP = 500  # 使用者2026-12-14: 大單通知只報股價<=500元並附價格漲跌，>500不通知(記錄suppressed)
+# 使用者2026-12-15: 銀行/金控股完全排除；價格分三類報告
+# (300元以下 / 300-800元 / 800元以上)；市值>100億元才能編入排榜。
+MARKET_CAP_MIN_YI = 100  # 億元，須「超過」100億
+SHARES_PATH = os.path.join(os.path.dirname(__file__), "market_shares.json")
 
-# 44 檔個股（2026-12-14 使用者要求排除所有 ETF，原 55 檔移除 11 檔 ETF）。
+def price_group(p):
+    if p is None: return None
+    if p <= 300: return "300元以下"
+    if p <= 800: return "300-800元"
+    return "800元以上"
+
+def load_shares():
+    """發行股數：market_shares.json（TWSE/TPEx OpenAPI 官方，免金鑰）。"""
+    try:
+        d=json.load(open(SHARES_PATH,encoding="utf-8"))
+        return {c:v["shares"] for c,v in d.get("shares",{}).items()}
+    except Exception:
+        return {}
+
+# 38 檔個股（排除 ETF 11 檔、2026-12-15 再排除銀行/金控股 6 檔）。
 # 之後有 Fugle 金鑰時，改用 Fugle /intraday/tickers 一次拿全市場。
 WATCHLIST = [
     # 權值 / AI / 半導體
@@ -43,8 +59,7 @@ WATCHLIST = [
     ("tse", "6669"), ("tse", "2357"), ("tse", "2376"), ("tse", "2408"),
     ("tse", "2409"), ("tse", "2603"), ("tse", "2609"), ("tse", "2618"),
     ("tse", "1301"), ("tse", "1303"), ("tse", "2002"), ("tse", "1101"),
-    ("tse", "1326"), ("tse", "2412"), ("tse", "2881"), ("tse", "2882"),
-    ("tse", "2886"), ("tse", "2891"), ("tse", "2892"), ("tse", "2883"),
+    ("tse", "1326"), ("tse", "2412"),
     # 上櫃熱門
     ("otc", "8299"), ("tse", "6446"), ("tse", "6515"), ("otc", "6223"),
     ("otc", "5274"), ("otc", "3081"), ("tse", "6805"), ("otc", "3491"),
@@ -217,7 +232,7 @@ def main(argv=None):
     by_code = {m.get("c", ""): m for m in msgs if m.get("c")}
     missing = [(ex, code) for ex, code in WATCHLIST if code not in by_code]
 
-    # MIS 缺漏才啟動 Yahoo 備援（44 檔全補，上限 44 次請求）
+    # MIS 缺漏才啟動 Yahoo 備援（全補）
     fallback = {"used": False, "reason": None, "attempted": 0,
                 "succeeded": 0, "failed": 0, "skipped_over_cap": 0}
     yahoo_quotes = {}
@@ -312,19 +327,13 @@ def main(argv=None):
                 hits.append(item)
                 seen.add(key)
 
-    # 價格過濾（只報 <=200 元）：已知 >200 先抑制、不浪費 Fugle 確認額度；
-    # 價格未知者確認後用 fugle_max_price，仍未知用 Fugle quote 補價，
-    # 補不到不通知並記錄 suppressed。
+    # 價格三類分組＋市值門檻：價格未知者確認後用 fugle_max_price，
+    # 仍未知用 Fugle quote 補價，補不到不通知並記錄 suppressed。
     suppressed = []
-    candidates = []
-    for h in hits:
-        p = _to_price(h.get("price"))
-        h["price_value"] = p
-        if p is not None and p > PRICE_CAP:
-            h["suppressed_reason"] = f"股價{p}>500元，不通知"
-            suppressed.append(h)
-        else:
-            candidates.append(h)
+    candidates = list(hits)
+    for h in candidates:
+        h["price_value"] = _to_price(h.get("price"))
+    SHARES = load_shares()
     fugle_status = fugle_confirm_hits(candidates) if candidates else {
         "attempted": 0, "succeeded": 0, "failed": 0,
         "skipped_over_cap": 0, "stopped_reason": None,
@@ -347,14 +356,18 @@ def main(argv=None):
         if h.get("change_pct") is None and p and _to_price(h.get("prev_close")):
             h["change_pct"] = round((p - float(h["prev_close"]))
                                     / float(h["prev_close"]) * 100, 2)
-        if h["code"] in BANK_CODES and not (h.get("fugle_max_lots") or 0) > 1000:
-            h["suppressed_reason"] = "銀行/金控股預設排除，Fugle未確認單筆>1000張，不通知"
-            suppressed.append(h)
-        elif p is None:
+        h["price_group"] = price_group(p)
+        shares = SHARES.get(h["code"])
+        h["shares"] = shares
+        h["market_cap_yi"] = round(p * shares / 1e8, 1) if (p and shares) else None
+        if p is None:
             h["suppressed_reason"] = "價格未知且補不到，不通知"
             suppressed.append(h)
-        elif p > PRICE_CAP:
-            h["suppressed_reason"] = f"股價{p}>500元，不通知"
+        elif h["market_cap_yi"] is None:
+            h["suppressed_reason"] = "市值查不到（無發行股數），保守不編入排榜"
+            suppressed.append(h)
+        elif h["market_cap_yi"] <= MARKET_CAP_MIN_YI:
+            h["suppressed_reason"] = f"市值{h['market_cap_yi']}億元未超過100億元，不編入排榜"
             suppressed.append(h)
         else:
             hits.append(h)
@@ -368,10 +381,13 @@ def main(argv=None):
         "source_counts": source_counts,
         "mis_status": mis_stats,
         "fallback": fallback,
-        "price_cap": PRICE_CAP,
+        "price_groups": ["300元以下", "300-800元", "800元以上"],
+        "market_cap_min_yi": MARKET_CAP_MIN_YI,
+        "hits_by_group": {g: [h for h in hits if h.get("price_group") == g]
+                          for g in ["300元以下", "300-800元", "800元以上"]},
         "hits": hits,
         "suppressed": suppressed,
-        "note": "取樣監控：每 5 分鐘抓一次最新一筆，兩次取樣之間的大單可能漏掉。13:30 收盤集合競價已排除。source=yahoo 為備援資料，無最新一筆張數，只能看總量變化。大單通知只報股價<=500元並附當下價格與漲跌幅，>500元或價格未知記錄於 suppressed 不通知。",
+        "note": "取樣監控：每 5 分鐘抓一次最新一筆，兩次取樣之間的大單可能漏掉。13:30 收盤集合競價已排除。source=yahoo 為備援資料，無最新一筆張數，只能看總量變化。銀行/金控股完全排除；通知依價格分三類（300元以下/300-800元/800元以上）分組，市值須超過100億元才編入，價格未知或市值未過門檻記錄於 suppressed。",
     }
     if force_yahoo_test:
         result["test_mode"] = "force_yahoo_dry_run_no_state_written"

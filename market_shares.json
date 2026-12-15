@@ -1,0 +1,158 @@
+{
+  "as_of": "2026-12-15",
+  "note": "發行股數：TWSE/TPEx OpenAPI 公司基本資料（免註冊免金鑰）；市值=當下價格×發行股數，門檻>100億元",
+  "shares": {
+    "2330": {
+      "shares": 25932364970,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2317": {
+      "shares": 14075746497,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2454": {
+      "shares": 1604923907,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2308": {
+      "shares": 2597543329,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2382": {
+      "shares": 4107627432,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3231": {
+      "shares": 3429842250,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3037": {
+      "shares": 1643873216,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3443": {
+      "shares": 134011911,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3034": {
+      "shares": 611511469,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3035": {
+      "shares": 260550313,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3017": {
+      "shares": 394478607,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2345": {
+      "shares": 561117897,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3711": {
+      "shares": 4488089243,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2383": {
+      "shares": 358321114,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3008": {
+      "shares": 130798197,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3661": {
+      "shares": 86409664,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "6669": {
+      "shares": 584025499,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2357": {
+      "shares": 742760280,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2376": {
+      "shares": 719888886,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2408": {
+      "shares": 3450205894,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2409": {
+      "shares": 7547098972,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2603": {
+      "shares": 2165042996,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2609": {
+      "shares": 3492104270,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2618": {
+      "shares": 5400444335,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "1301": {
+      "shares": 6365740781,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "1303": {
+      "shares": 7930821589,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2002": {
+      "shares": 15734860997,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "1101": {
+      "shares": 7523181742,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "1326": {
+      "shares": 5861186291,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "2412": {
+      "shares": 7757446545,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "8299": {
+      "shares": 221439247,
+      "source": "TPEx OpenAPI mopsfin_t187ap03_O"
+    },
+    "6446": {
+      "shares": 422442636,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "6515": {
+      "shares": 36478653,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "6223": {
+      "shares": 97981309,
+      "source": "TPEx OpenAPI mopsfin_t187ap03_O"
+    },
+    "5274": {
+      "shares": 41582953,
+      "source": "TPEx OpenAPI mopsfin_t187ap03_O"
+    },
+    "3081": {
+      "shares": 101869004,
+      "source": "TPEx OpenAPI mopsfin_t187ap03_O"
+    },
+    "6805": {
+      "shares": 68553896,
+      "source": "TWSE OpenAPI t187ap03_L"
+    },
+    "3491": {
+      "shares": 68875125,
+      "source": "TPEx OpenAPI mopsfin_t187ap03_O"
+    }
+  }
+}

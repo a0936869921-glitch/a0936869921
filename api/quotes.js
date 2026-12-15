@@ -9,7 +9,18 @@ const THRESHOLD_LOTS = 300;
 const stockIndex = require("../stocks.json");
 const NAME_BY_CODE = new Map((stockIndex.stocks || []).map(([code, name]) => [code, name]));
 
-// 與 large_order_scan.py 相同的 44 檔監控清單（已排除 ETF）（tse=上市、otc=上櫃）
+// 與 large_order_scan.py 相同的 38 檔監控清單（已排除 ETF 與銀行/金控股）
+// 市值=當下價格×發行股數（TWSE/TPEx OpenAPI 官方股數，market_shares.json），
+// 超過 100 億元才能編入排榜；價格分三類：300元以下/300-800元/800元以上。
+const marketShares = require("../market_shares.json");
+const SHARES = marketShares.shares || {};
+const MARKET_CAP_MIN_YI = 100;
+function priceGroup(p) {
+  if (p === null || p === undefined) return null;
+  if (p <= 300) return "300元以下";
+  if (p <= 800) return "300-800元";
+  return "800元以上";
+}
 const WATCHLIST = [
   // 權值 / AI / 半導體 / 傳產金融
   ["tse", "2330"], ["tse", "2317"], ["tse", "2454"], ["tse", "2308"],
@@ -19,8 +30,7 @@ const WATCHLIST = [
   ["tse", "6669"], ["tse", "2357"], ["tse", "2376"], ["tse", "2408"],
   ["tse", "2409"], ["tse", "2603"], ["tse", "2609"], ["tse", "2618"],
   ["tse", "1301"], ["tse", "1303"], ["tse", "2002"], ["tse", "1101"],
-  ["tse", "1326"], ["tse", "2412"], ["tse", "2881"], ["tse", "2882"],
-  ["tse", "2886"], ["tse", "2891"], ["tse", "2892"], ["tse", "2883"],
+  ["tse", "1326"], ["tse", "2412"],
   // 上櫃熱門
   ["otc", "8299"], ["tse", "6446"], ["tse", "6515"], ["otc", "6223"],
   ["otc", "5274"], ["otc", "3081"], ["tse", "6805"], ["otc", "3491"],
@@ -28,7 +38,7 @@ const WATCHLIST = [
 
 
 const CACHE_MS = 25000; // 伺服器端快取至少 25 秒，保護證交所/Yahoo 額度
-const YAHOO_MAX_REQUESTS = 44; // 每請求 Yahoo 上限
+const YAHOO_MAX_REQUESTS = 38; // 每請求 Yahoo 上限
 const YAHOO_CONCURRENCY = 4;
 let cachedPayload = null;
 let cachedAt = 0;
@@ -146,21 +156,37 @@ module.exports = async (req, res) => {
         isLarge: !y && !isCloseAuction && lastLots >= THRESHOLD_LOTS,
         source: y ? "yahoo" : price !== null ? "twse" : "missing",
         sourceLabel: y ? "Yahoo Finance（備援）" : "證交所 MIS",
+        shares: (SHARES[code] && SHARES[code].shares) || null,
+        marketCapYi: price !== null && SHARES[code]
+          ? Math.round((price * SHARES[code].shares) / 1e8 * 10) / 10 : null,
+        priceGroup: priceGroup(price),
       };
     });
 
+    const allQuotes = quotes;
+    const eligible = allQuotes.filter(
+      (q) => q.marketCapYi !== null && q.marketCapYi > MARKET_CAP_MIN_YI);
+    const excludedByMarketCap = allQuotes
+      .filter((q) => !(q.marketCapYi !== null && q.marketCapYi > MARKET_CAP_MIN_YI))
+      .map((q) => ({ code: q.code, name: q.name, price: q.price, marketCapYi: q.marketCapYi }));
+    const groupCounts = { "300元以下": 0, "300-800元": 0, "800元以上": 0 };
+    eligible.forEach((q) => { if (groupCounts[q.priceGroup] !== undefined) groupCounts[q.priceGroup]++; });
     const payload = {
       updatedAt: new Date().toISOString(),
       thresholdLots: THRESHOLD_LOTS,
-      count: quotes.length,
-      largeCount: quotes.filter((q) => q.isLarge).length,
+      count: eligible.length,
+      largeCount: eligible.filter((q) => q.isLarge).length,
+      priceGroups: groupCounts,
+      marketCapMinYi: MARKET_CAP_MIN_YI,
+      sharesAsOf: marketShares.as_of || null,
+      excludedByMarketCap,
       sourceCounts: {
-        twse: quotes.filter((q) => q.source === "twse").length,
-        yahoo: quotes.filter((q) => q.source === "yahoo").length,
-        missing: quotes.filter((q) => q.source === "missing").length,
+        twse: eligible.filter((q) => q.source === "twse").length,
+        yahoo: eligible.filter((q) => q.source === "yahoo").length,
+        missing: eligible.filter((q) => q.source === "missing").length,
       },
       fallback,
-      quotes,
+      quotes: eligible,
       note: fallback.used
         ? "部分股票證交所 MIS 抓不到，改用 Yahoo Finance 備援（免金鑰，標示「備援」）：Yahoo 沒有最新一筆張數，該檔大單判斷降級、不列大單，總量口徑與證交所略有差異。非投資建議。"
         : "資料來源：證交所 MIS 即時行情。最新一筆取樣，兩次更新之間的大單可能漏掉；13:30 收盤集合競價不列為大單。非投資建議。",

@@ -320,7 +320,7 @@
 </head>
 <body>
 <h1>CK誌台股天書</h1>
-<div class="meta">台股大單監控（單筆 300 張以上）｜監控 44 檔權值／上櫃熱門股（已排除 ETF），每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
+<div class="meta">台股大單監控（單筆 300 張以上）｜監控 38 檔權值／上櫃熱門股（已排除 ETF 與銀行/金控股，市值超過 100 億元才編入），每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
 
 <div class="install-hint" id="install-hint" hidden>
   <span>想像 app 一樣打開？在 Safari 點「分享」→「加入主畫面」，之後從主畫面圖示打開就是全螢幕。</span>
@@ -343,17 +343,22 @@
 
 <section id="panel-large">
   <div class="summary" id="summary">載入中…</div>
+  <div class="list-filters" id="large-groups" role="tablist" aria-label="大單價格分類">
+    <button type="button" data-group="300元以下" class="active">300元以下</button>
+    <button type="button" data-group="300-800元">300-800元</button>
+    <button type="button" data-group="800元以上">800元以上</button>
+  </div>
   <div class="wrap" id="large-wrap">
   <table>
     <thead><tr>
       <th>代號／名稱</th><th>時間</th><th>價格</th><th>漲跌</th><th>漲跌幅</th>
-      <th>總量（張）</th><th>最新一筆（張）</th>
+      <th>總量（張）</th><th>最新一筆（張）</th><th>市值（億元）</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
   </div>
   <div class="notes">
-    <p>點任一檔股票，直接跳到個股查詢並顯示技術分析。</p>
+    <p>依當下價格分三類：300元以下／300-800元／800元以上，價格跨界會自動換類；市值超過 100 億元才編入，銀行/金控股已排除。點任一檔股票看技術分析，返回會回到原本分類與位置。</p>
     <p>限制說明：這是「最新一筆」取樣監控，兩次更新之間的大單可能漏掉，不等於完整逐筆。</p>
     <p>13:30 收盤集合競價的成交量是集合撮合量，不是單筆大單，已排除不列入。</p>
     <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
@@ -505,20 +510,19 @@ function restoreScroll(state) {
   }
   if (window.scrollY !== state.y) window.scrollTo(0, state.y);
 }
-async function load() {
-  const summary = document.getElementById("summary");
-  try {
-    const r = await fetch("/api/quotes");
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const data = await r.json();
-    const when = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
-    summary.textContent =
-      `更新時間 ${when}｜共 ${data.count} 檔｜目前大單 ${data.largeCount} 檔` +
-      (data.fallback && data.fallback.used
-        ? `｜Yahoo 備援 ${data.sourceCounts.yahoo} 檔（備援無最新一筆張數，該檔不判大單）`
-        : "");
-    const scrollState = captureScroll();
-    document.getElementById("rows").innerHTML = data.quotes.map((q) => {
+let largeGroup = "300元以下";
+let returnLargeGroup = "300元以下";
+let lastQuotesData = null;
+function renderLargeRows(data) {
+  const rows = (data.quotes || []).filter((q) => q.priceGroup === largeGroup);
+  document.querySelectorAll("#large-groups button").forEach((b) => {
+    const g = b.dataset.group;
+    const n = data.priceGroups ? data.priceGroups[g] : (data.quotes || []).filter((q) => q.priceGroup === g).length;
+    b.textContent = `${g}（${n ?? 0}檔）`;
+    b.classList.toggle("active", g === largeGroup);
+  });
+  const scrollState = captureScroll();
+  document.getElementById("rows").innerHTML = rows.length ? rows.map((q) => {
       const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
       const sign = q.change > 0 ? "+" : "";
       return `<tr class="clickable${q.isLarge ? " large" : ""}" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">
@@ -529,9 +533,31 @@ async function load() {
         <td class="${cls}">${q.changePct === null ? "—" : sign + q.changePct + "%"}</td>
         <td>${fmt(q.totalLots)}</td>
         <td>${q.lastLots === null ? "—（備援）" : fmt(q.lastLots)}${q.isCloseAuction ? "（收盤集合）" : ""}</td>
+        <td>${q.marketCapYi === null || q.marketCapYi === undefined ? "—" : fmt(Math.round(q.marketCapYi))}</td>
       </tr>`;
-    }).join("");
-    restoreScroll(scrollState);
+    }).join("") : `<tr><td colspan="8">此價格分類目前無股票</td></tr>`;
+  restoreScroll(scrollState);
+}
+document.getElementById("large-groups").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-group]");
+  if (!btn) return;
+  largeGroup = btn.dataset.group;
+  if (lastQuotesData) renderLargeRows(lastQuotesData);
+});
+async function load() {
+  const summary = document.getElementById("summary");
+  try {
+    const r = await fetch("/api/quotes");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    const when = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
+    summary.textContent =
+      `更新時間 ${when}｜共 ${data.count} 檔（市值>100億元）｜目前大單 ${data.largeCount} 檔｜${largeGroup}` +
+      (data.fallback && data.fallback.used
+        ? `｜Yahoo 備援 ${data.sourceCounts.yahoo} 檔（備援無最新一筆張數，該檔不判大單）`
+        : "");
+    lastQuotesData = data;
+    renderLargeRows(data);
   } catch (e) {
     summary.innerHTML = `<span class="error">載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;
   }
@@ -1047,6 +1073,7 @@ function openStockTechnical(code, name) {
   returnTab = currentTab;
   returnScrollY = window.scrollY;
   returnHistoryDate = indHistoryDate;
+  returnLargeGroup = largeGroup;
   activateTab("lookup", false);
   lookupInput.value = name ? `${code} ${name}` : code;
   lookupClear.hidden = false;
@@ -1137,6 +1164,8 @@ document.getElementById("lookup-result").addEventListener("click", (e) => {
   const backTab = validTabs.includes(returnTab) ? returnTab : "list";
   const y = returnScrollY;
   indHistoryDate = returnHistoryDate;
+  largeGroup = returnLargeGroup;
+  if (lastQuotesData) renderLargeRows(lastQuotesData);
   const dateSel = document.getElementById("ind-date-select");
   if (dateSel) dateSel.value = indHistoryDate;
   activateTab(backTab, false);
@@ -1412,11 +1441,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.2"></script>
+<script src="/kchart.js?v=2026-12-15.3"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.2";
+const APP_VERSION = "2026-12-15.3";
 let versionCheckPending = false;
 let versionReloading = false;
 let versionChecking = false;
