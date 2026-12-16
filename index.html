@@ -38,7 +38,7 @@
   .idx-sub { font-size: .72rem; color: #8fa3ba; white-space: nowrap; overflow: hidden; }
   .idx-card .up { color: #ff5252; } .idx-card .down { color: #2ee66b; }
   .idx-status { color: #888; font-size: .82rem; margin-bottom: 12px; }
-  /* 首頁期貨資訊欄＋明日趨勢判讀（2026-12-17 使用者要求） */
+/* 首頁期貨資訊欄＋明日趨勢判讀（2026-12-17 使用者要求） */
   .fut-box { background:#0d1420; border:1px solid rgba(128,128,128,.35); border-radius:12px;
              padding:10px 12px; margin:0 0 12px; color:#e8edf5; cursor:pointer; }
   .fut-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
@@ -865,9 +865,16 @@ async function loadIndices() {
 }
 loadIndices();
 setInterval(loadIndices, 30000);
+/* 自動更新防跳動：使用者觸控/捲動中延後重繪，更新後還原捲動位置 */
+let lastUserScrollAt = 0, scrollRestoreGuard = false;
+["touchstart","touchmove","wheel"].forEach(ev => addEventListener(ev, () => { lastUserScrollAt = Date.now(); }, { passive: true }));
+addEventListener("scroll", () => { if (!scrollRestoreGuard) lastUserScrollAt = Date.now(); }, { passive: true });
+const userBusy = () => Date.now() - lastUserScrollAt < 2500;
+function keepScroll(fn) { const y = scrollY; fn(); scrollRestoreGuard = true; scrollTo(0, y); requestAnimationFrame(() => { scrollTo(0, y); setTimeout(() => { scrollRestoreGuard = false; }, 50); }); }
 /* 首頁期貨資訊欄＋明日趨勢判讀：/api/futures，30秒更新，點欄位進台指近全技術分析 */
 async function loadFutures() {
   const grid = document.getElementById("fut-grid");
+  if (userBusy() && grid.innerHTML) { setTimeout(loadFutures, 3000); return; }
   try {
     const r = await fetch("/api/futures");
     if (!r.ok) throw new Error("HTTP " + r.status);
@@ -926,6 +933,7 @@ document.getElementById("fut-tech").addEventListener("click", () => {
 /* 首頁族群資金流向：/api/sectors，60秒更新，預設收合；點族群看成分股，點個股進技術分析 */
 let secData = null;
 async function loadSectors() {
+  if (userBusy() && secData) { setTimeout(loadSectors, 3000); return; }
   try {
     const r = await fetch("/api/sectors");
     if (!r.ok) throw new Error("HTTP " + r.status);
@@ -950,11 +958,30 @@ async function loadSectors() {
       `｜占比 ${x.sharePct}%（${x.shareDeltaPp === null ? "變化無資料" : sg(x.shareDeltaPp) + "百分點"}）<br>` +
       `成交 ${x.amountYi} 億元｜漲 ${x.adv}／跌 ${x.dec}／平 ${x.flat}（共 ${x.count} 檔）▾</span></button>` +
       `<div class="sec-cons" id="sec-cons-${kind}-${esc(x.code)}" hidden></div>`;
-    document.getElementById("sec-lists").innerHTML =
-      `<div class="sec-group-title up">資金流入前 5</div>` +
-      (d.inflow || []).map((x) => row(x, "in")).join("") +
-      `<div class="sec-group-title down">資金流出前 5</div>` +
-      (d.outflow || []).map((x) => row(x, "out")).join("");
+    const expanded = [...document.querySelectorAll(".sec-cons:not([hidden])")].map((b) => b.id);
+    const listsEl = document.getElementById("sec-lists");
+    if (expanded.length && listsEl.innerHTML) {
+      /* 有成分股展開中：只更新數字，不重建，避免跳回/收合 */
+      const byKey = {};
+      (d.inflow || []).forEach((x) => byKey["in-" + x.code] = x);
+      (d.outflow || []).forEach((x) => byKey["out-" + x.code] = x);
+      listsEl.querySelectorAll(".sec-row[data-sec]").forEach((btn) => {
+        const x = byKey[btn.dataset.kind + "-" + btn.dataset.sec];
+        if (!x) return;
+        btn.querySelector(".sec-nums").innerHTML =
+          `<b class="${cls(x.changePct)}">${sg(x.changePct)}%</b>` +
+          `｜占比 ${x.sharePct}%（${x.shareDeltaPp === null ? "變化無資料" : sg(x.shareDeltaPp) + "百分點"}）<br>` +
+          `成交 ${x.amountYi} 億元｜漲 ${x.adv}／跌 ${x.dec}／平 ${x.flat}（共 ${x.count} 檔）▾`;
+      });
+    } else {
+      keepScroll(() => {
+        listsEl.innerHTML =
+          `<div class="sec-group-title up">資金流入前 5</div>` +
+          (d.inflow || []).map((x) => row(x, "in")).join("") +
+          `<div class="sec-group-title down">資金流出前 5</div>` +
+          (d.outflow || []).map((x) => row(x, "out")).join("");
+      });
+    }
     document.getElementById("sec-note").textContent =
       `${d.criteria || ""} ${d.source || ""}。${d.note || ""}點族群看代表成分股，點個股看技術分析。`;
   } catch (e) {
@@ -2658,11 +2685,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.7"></script>
+<script src="/kchart.js?v=2026-12-17.8"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.7";
+const APP_VERSION = "2026-12-17.8";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
