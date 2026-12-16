@@ -143,6 +143,26 @@ def screen(days):
         sd = math.sqrt(sum((c - sma) ** 2 for c in c20) / 20)
         upper, lower = sma + 2 * sd, sma - 2 * sd
         close = closes[-1]
+        # 通道開口角度：中軌近5日斜率（%/日）換算角度 atan(|斜率|/0.5)，
+        # 0.35%/日≈35度、0.50%/日≈45度；且帶寬較5日前擴大（開口放大）才分類
+        c20_5 = closes[-25:-5]
+        sma_5 = sum(c20_5) / 20
+        sd_5 = math.sqrt(sum((c - sma_5) ** 2 for c in c20_5) / 20)
+        slope = ((sma / sma_5) ** (1 / 5) - 1) * 100 if sma_5 else 0.0
+        angle = math.degrees(math.atan(abs(slope) / 0.5))
+        bw_now = (upper - lower) / sma * 100 if sma else 0.0
+        bw_5 = (4 * sd_5) / sma_5 * 100 if sma_5 else 0.0
+        opening = bw_now > bw_5
+        if opening and slope >= 0.50: angle_class, angle_label = "up45", "開口向上45度"
+        elif opening and slope >= 0.35: angle_class, angle_label = "up35", "開口向上35度"
+        elif opening and slope <= -0.50: angle_class, angle_label = "down45", "開口向下45度"
+        elif opening and slope <= -0.35: angle_class, angle_label = "down35", "開口向下35度"
+        else: angle_class, angle_label = None, None
+        angle_fields = {"mid_slope_pct_day": round(slope, 3),
+                        "angle_deg": round(angle, 1),
+                        "bandwidth_pct": round(bw_now, 1),
+                        "bandwidth_change_5d": round(bw_now - bw_5, 2),
+                        "angle_class": angle_class, "angle_label": angle_label}
         pct_b = (close - lower) / (upper - lower) if upper > lower else 0
         base = {"market": s["market"], "code": code, "name": s["name"],
                 "close": close, "avg_volume_lots_20d": round(avg_vol20, 1)}
@@ -163,14 +183,36 @@ def screen(days):
                 "obv_strength": round(strength, 2)})
         if close <= lower * 1.01:
             lower_list.append({**base, "sma20": round(sma, 2), "upper": round(upper, 2),
-                "lower": round(lower, 2), "pct_b": round(pct_b, 3), "obv_uptrend": obv_up})
+                "lower": round(lower, 2), "pct_b": round(pct_b, 3), "obv_uptrend": obv_up,
+                **angle_fields})
         if close >= upper * 0.99:
             upper_list.append({**base, "sma20": round(sma, 2), "upper": round(upper, 2),
-                "lower": round(lower, 2), "pct_b": round(pct_b, 3), "obv_uptrend": obv_up})
+                "lower": round(lower, 2), "pct_b": round(pct_b, 3), "obv_uptrend": obv_up,
+                **angle_fields})
     obv_list.sort(key=lambda r: -r["obv_strength"])
     lower_list.sort(key=lambda r: r["pct_b"])
     upper_list.sort(key=lambda r: -r["pct_b"])
     return scanned, obv_list, lower_list, upper_list, metrics
+
+def angle_summary(lower_list, upper_list):
+    """開口角度分類檔數與45度清單（每日報告通知用，歷史隨名單保留30天）。"""
+    counts = {"up45": 0, "up35": 0, "down45": 0, "down35": 0}
+    by_list = {}
+    strong = {"up45": [], "down45": []}
+    for key, rows in (("bollinger_upper", upper_list), ("bollinger_lower", lower_list)):
+        c = {"up45": 0, "up35": 0, "down45": 0, "down35": 0}
+        for r in rows:
+            ac = r.get("angle_class")
+            if ac in counts:
+                counts[ac] += 1; c[ac] += 1
+                if ac in strong:
+                    strong[ac].append({"code": r["code"], "name": r["name"], "list": key,
+                                       "angle_deg": r["angle_deg"],
+                                       "mid_slope_pct_day": r["mid_slope_pct_day"]})
+        by_list[key] = c
+    for v in strong.values():
+        v.sort(key=lambda x: -x["angle_deg"])
+    return {"counts": counts, "by_list": by_list, "strong45": strong}
 
 def diff_lists(prev, payload_lists, metrics, prev_as_of, as_of):
     """與前一份名單比對：移出（含白話原因）與新進。"""
@@ -320,11 +362,13 @@ def main():
             "scope": f"4 碼普通股（排除 ETF/ETN/權證），近 20 日平均成交量 >= 200 張；掃描上市 {scanned['TWSE']} 檔、上櫃 {scanned['TPEx']} 檔，資料窗 {days[0][0]} 至 {days[-1][0]} 共 {WINDOW} 個交易日。",
             "obv_uptrend": "OBV 上升：最新 OBV > 20 個交易日前、> OBV 20 日均線、且 > 5 個交易日前。",
             "bollinger": "布林通道：20 日收盤均線 ± 2 倍母體標準差。下緣觸及：收盤 <= 下軌 x 1.01；上緣觸及：收盤 >= 上軌 x 0.99。%B = (收盤-下軌)/(上軌-下軌)。",
+            "bollinger_angle": "通道開口角度：中軌（20日均線）近5日斜率以每日漲跌幅%量化，角度=atan(|斜率|/0.5)，斜率0.35%/日≈35度、0.50%/日≈45度（依價格%校正，不受股價高低影響）；同時帶寬（上軌-下軌)/中軌較5日前擴大（開口放大）才分類為開口向上/向下35度或45度。",
         },
         "counts": counts,
         "obv_uptrend": obv_list,
         "bollinger_lower": lower_list,
         "bollinger_upper": upper_list,
+        "bollinger_angle": angle_summary(lower_list, upper_list),
     }
     # 與前一份名單比對移出/新進（讀 staging 現有名單；同日重跑則與歷史中前一份比）
     prev, prev_as_of = None, None
@@ -356,6 +400,7 @@ def main():
               "added_counts": {k: len(v) for k, v in diff["added"].items()},
               "removed_duplicates": payload["removed_duplicates"],
               "scanned": scanned, "window": [str(days[0][0]), str(days[-1][0])],
+              "bollinger_angle": payload["bollinger_angle"],
               "candidates_dedup": len({r["code"] for r in obv_list + lower_list + upper_list})}
     if args.dry_run:
         result["dry_run"] = True

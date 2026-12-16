@@ -179,6 +179,9 @@
   .badge { background: #e65100; color: #fff; border-radius: 4px;
            padding: 1px 6px; font-size: .8rem; margin-left: 6px; }
   .badge.obv { background: #1565c0; }
+  .badge.angle-up45 { background: #c62828; font-weight: 900; }
+  .badge.angle-down45 { background: #2e7d32; font-weight: 900; }
+  .badge.angle-35 { background: #ef6c00; }
   .lookup-wrap { max-width: 460px; margin-bottom: 12px; position: relative; }
   .lookup-form { display: flex; gap: 8px; }
   .lookup-input-wrap { flex: 1; min-width: 0; position: relative; display: flex; }
@@ -618,7 +621,7 @@
 
 <section id="panel-indicators" hidden>
   <div class="ind-date-row"><label for="ind-date-select">名單日期</label><select class="ind-date-select" id="ind-date-select" aria-label="選擇名單日期"><option value="">最新名單</option></select><span>歷史名單保留 30 天，可隨時查察</span></div>
-  <div class="sort-row"><label for="ind-sort">排序</label><select id="ind-sort" aria-label="名單排序"></select></div>
+  <div class="sort-row"><label for="ind-sort">排序</label><select id="ind-sort" aria-label="名單排序"></select><span id="ind-angle-filter-wrap" hidden><label for="ind-angle-filter">開口角度</label><select id="ind-angle-filter" aria-label="開口角度篩選"><option value="all">全部</option><option value="45">只看45度</option><option value="35">35度以上</option><option value="up">開口向上</option><option value="down">開口向下</option></select></span></div>
   <div class="summary" id="ind-summary">載入中…</div>
   <div class="wrap" id="ind-wrap">
   <table>
@@ -1152,6 +1155,19 @@ function bollWidthTxt(r) {
   const tag = w < 10 ? "擠壓" : w > 30 ? "擴張" : "正常";
   return fmt(Math.round(w * 10) / 10) + "% " + tag;
 }
+function angleBadge(r) {
+  if (!r.angle_class) return "";
+  const cls = r.angle_class === "up45" ? "angle-up45" : r.angle_class === "down45" ? "angle-down45" : "angle-35";
+  const arrow = r.angle_class.startsWith("up") ? "↗" : "↘";
+  return `<span class="badge ${cls}">${arrow}${esc(r.angle_label || "")} ${fmt(r.angle_deg)}°</span>`;
+}
+function angleCell(r) {
+  if (r.angle_deg === undefined || r.angle_deg === null) return "<td>—</td>";
+  const dir = r.mid_slope_pct_day > 0 ? "向上" : r.mid_slope_pct_day < 0 ? "向下" : "持平";
+  const sign = r.mid_slope_pct_day > 0 ? "+" : "";
+  const notOpening = !r.angle_class && r.angle_deg >= 35 ? "（開口未放大）" : "";
+  return `<td>${angleBadge(r)}${dir} ${fmt(r.angle_deg)}°${notOpening}（斜率 ${sign}${fmt(r.mid_slope_pct_day)}%/日）</td>`;
+}
 function bollingerLive(r) {
   if (indHistoryDate) return { pctB: null, status: "歷史名單", touch: false };
   const q = liveByCode.get(r.code);
@@ -1205,10 +1221,11 @@ function volRatioVal(r) {
     ? q.totalLots / r.avg_volume_lots_20d : -1;
 }
 let indSort = "default";
+let indAngleFilter = "all";
 const IND_SORTS = {
   obv: [["default", "預設"], ["volratio", "量比高到低"], ["streak", "連續在榜久到短"], ["strength", "OBV強度高到低"]],
-  lower: [["default", "預設"], ["pctb", "%B 低到高（最貼下緣）"], ["volratio", "量比高到低"], ["dist", "距下緣近到遠"]],
-  upper: [["default", "預設"], ["pctb", "%B 高到低（最貼上緣）"], ["volratio", "量比高到低"], ["dist", "距上緣近到遠"]],
+  lower: [["default", "預設"], ["angle", "開口角度大到小"], ["pctb", "%B 低到高（最貼下緣）"], ["volratio", "量比高到低"], ["dist", "距下緣近到遠"]],
+  upper: [["default", "預設"], ["angle", "開口角度大到小"], ["pctb", "%B 高到低（最貼上緣）"], ["volratio", "量比高到低"], ["dist", "距上緣近到遠"]],
 };
 
 const VIEWS = {
@@ -1228,11 +1245,11 @@ const VIEWS = {
   lower: {
     title: "布林下緣",
     key: "bollinger_lower",
-    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "距緣距離", "帶寬", "連續碰緣", "量比", "下軌", "上軌", "20 日均量（張）"],
-    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
+    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "距緣距離", "帶寬", "開口角度", "連續碰緣", "量比", "下軌", "上軌", "20 日均量（張）"],
+    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}${(r.angle_class === "up45" || r.angle_class === "down45") ? angleBadge(r) : ""}</td>
       <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
       <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
-      <td>${bollDistTxt(r)}</td><td>${bollWidthTxt(r)}</td><td>${streakTxt(r, bollKey())}</td>${volRatioCell(r)}
+      <td>${bollDistTxt(r)}</td><td>${bollWidthTxt(r)}</td>${angleCell(r)}<td>${streakTxt(r, bollKey())}</td>${volRatioCell(r)}
       <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
       <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`; },
     rowClass: (r) => bollingerLive(r).touch ? "touch" : "",
@@ -1240,11 +1257,11 @@ const VIEWS = {
   upper: {
     title: "布林上緣",
     key: "bollinger_upper",
-    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "距緣距離", "帶寬", "連續碰緣", "量比", "下軌", "上軌", "20 日均量（張）"],
-    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
+    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "距緣距離", "帶寬", "開口角度", "連續碰緣", "量比", "下軌", "上軌", "20 日均量（張）"],
+    row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}${(r.angle_class === "up45" || r.angle_class === "down45") ? angleBadge(r) : ""}</td>
       <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
       <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
-      <td>${bollDistTxt(r)}</td><td>${bollWidthTxt(r)}</td><td>${streakTxt(r, bollKey())}</td>${volRatioCell(r)}
+      <td>${bollDistTxt(r)}</td><td>${bollWidthTxt(r)}</td>${angleCell(r)}<td>${streakTxt(r, bollKey())}</td>${volRatioCell(r)}
       <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
       <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`; },
     rowClass: (r) => bollingerLive(r).touch ? "touch" : "",
@@ -1280,6 +1297,10 @@ async function loadIndDateOptions() {
     sel.value = indHistoryDate;
   } catch (_) { /* 日期選單載入失敗不擋列表 */ }
 }
+document.getElementById("ind-angle-filter").addEventListener("change", (e) => {
+  indAngleFilter = e.target.value;
+  renderIndicators(false);
+});
 document.getElementById("ind-sort").addEventListener("change", (e) => {
   indSort = e.target.value;
   renderIndicators(false);
@@ -1372,7 +1393,16 @@ async function renderIndicators(forceLive) {
       sortSel.value = sortOpts.some(([v]) => v === indSort) ? indSort : "default";
       indSort = sortSel.value;
     }
-    if (indSort === "volratio") rows.sort((a, b) => volRatioVal(b) - volRatioVal(a));
+    const angleWrap = document.getElementById("ind-angle-filter-wrap");
+    if (angleWrap) angleWrap.hidden = !(currentTab === "upper" || currentTab === "lower");
+    if (currentTab === "upper" || currentTab === "lower") {
+      if (indAngleFilter === "45") rows = rows.filter((r) => r.angle_class === "up45" || r.angle_class === "down45");
+      else if (indAngleFilter === "35") rows = rows.filter((r) => !!r.angle_class);
+      else if (indAngleFilter === "up") rows = rows.filter((r) => r.angle_class === "up45" || r.angle_class === "up35");
+      else if (indAngleFilter === "down") rows = rows.filter((r) => r.angle_class === "down45" || r.angle_class === "down35");
+    }
+    if (indSort === "angle") rows.sort((a, b) => (b.angle_deg || 0) - (a.angle_deg || 0));
+    else if (indSort === "volratio") rows.sort((a, b) => volRatioVal(b) - volRatioVal(a));
     else if (indSort === "streak") rows.sort((a, b) =>
       (streakOf(b.code, view.key, data) || 0) - (streakOf(a.code, view.key, data) || 0));
     else if (indSort === "strength") rows.sort((a, b) => (b.obv_strength || 0) - (a.obv_strength || 0));
@@ -1392,7 +1422,11 @@ async function renderIndicators(forceLive) {
         : "";
     summary.textContent =
       `${view.title}｜名單日期：${data.as_of} 收盤${indHistoryDate ? "（歷史名單，價格為該日收盤，不顯示即時價）" : "（最新，盤後篩選）"}｜共 ${all.length} 檔` +
-      (q ? `｜搜尋結果 ${rows.length} 檔` : "") + liveNote;
+      (q ? `｜搜尋結果 ${rows.length} 檔` : "") +
+      ((currentTab === "upper" || currentTab === "lower") && data.bollinger_angle
+        ? `｜開口角度：向上45度 ${data.bollinger_angle.counts.up45} 檔、向上35度 ${data.bollinger_angle.counts.up35} 檔、向下45度 ${data.bollinger_angle.counts.down45} 檔、向下35度 ${data.bollinger_angle.counts.down35} 檔（布林上+下合計）` +
+          (indAngleFilter !== "all" ? `｜篩選後 ${rows.length} 檔` : "")
+        : "") + liveNote;
     const scrollState = captureScroll();
     const asofLabel = (data.as_of || "").slice(5).replace("-", "/");
     document.getElementById("ind-head").innerHTML =
@@ -1418,6 +1452,7 @@ async function renderIndicators(forceLive) {
       `<p>篩選範圍：${esc(d.scope || "")}</p>` +
       `<p>${esc(d.obv_uptrend || "")}</p>` +
       `<p>${esc(d.bollinger || "")}</p>` +
+      (d.bollinger_angle ? `<p>${esc(d.bollinger_angle)}45度者以紅（向上）/綠（向下）徽章特別標示，可用上方「開口角度」篩選與排序。</p>` : "") +
       `<p>清單是 ${esc(data.as_of)} 收盤後的盤後篩選結果；即時價、即時 %B 與今日量能方向為盤中即時版（每 30 秒更新），非交易時間顯示最後資料並標示「非盤中」。</p>` +
       `<p>布林上軌／下軌沿用 ${esc(data.as_of)} 收盤算好的固定軌道，即時 %B = (即時價 - 下軌) / (上軌 - 下軌)，即時價格觸及或突破軌道時該列會高亮。</p>` +
       `<p>證交所 MIS 抓不到的股票會用 Yahoo Finance 備援補價格與累積量（標示「備援」）；Yahoo 沒有最新一筆張數，總量口徑與證交所略有差異。</p>` +
@@ -2299,11 +2334,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-16.7"></script>
+<script src="/kchart.js?v=2026-12-16.8"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-16.7";
+const APP_VERSION = "2026-12-16.8";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
