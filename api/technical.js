@@ -9,6 +9,14 @@ const CACHE_MS = 10 * 60 * 1000; // 歷史資料快取 10 分鐘保護額度
 const MONTHS = 8; // 抓近 8 個月，確保 >= 120 個交易日算 60 日均線/MACD
 const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]); // MIS tse_ 前綴、分類屬上櫃
 const cache = new Map();
+let STOCK_MARKET = null;
+function stockMarket(code) {
+  if (!STOCK_MARKET) {
+    STOCK_MARKET = new Map();
+    try { for (const [c, , m] of require("../stocks.json").stocks) STOCK_MARKET.set(c, m); } catch (e) {}
+  }
+  return STOCK_MARKET.get(code) || null;
+}
 const { isIndexCode, INDEX_DEFS, fetchIndexDaily, fetchIndexQuote } = require("../lib/indices");
 
 function num(v) {
@@ -35,10 +43,14 @@ function monthList(n) {
 }
 const pad = (x) => String(x).padStart(2, "0");
 
-async function fetchJson(url) {
-  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return resp.json();
+async function fetchJson(url, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms || 6000);
+  try {
+    const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return await resp.json();
+  } finally { clearTimeout(timer); }
 }
 
 async function fetchTwseMonth(code, y, m) {
@@ -73,17 +85,20 @@ async function fetchTpexMonth(code, y, m) {
 }
 
 async function fetchOfficial(code) {
+  const known = stockMarket(code);
+  /* 櫃買官方逐月端點盤中極慢（實測 technical 27 秒逾時）；上櫃直接 Yahoo 日K，
+     與 kline.js 一致，避免判讀重複打慢來源。 */
+  if (known === "TPEx" && !TSE_OVERRIDE.has(code)) return null;
   const months = monthList(MONTHS);
   const tryMarket = async (fn) => {
-    const parts = await Promise.all(
-      months.map(({ y, m }) => fn(code, y, m).catch(() => []))
-    );
+    const parts = [];
+    for (let i = 0; i < months.length; i += 4) {
+      parts.push(...await Promise.all(months.slice(i, i + 4).map(({ y, m }) => fn(code, y, m).catch(() => []))));
+    }
     return parts.flat().sort((a, b) => a.date.localeCompare(b.date));
   };
-  // 已知上櫃分類先試櫃買，其餘先試證交所；抓不到再換另一邊
-  const order = TSE_OVERRIDE.has(code)
-    ? [["TPEx", fetchTpexMonth], ["TWSE", fetchTwseMonth]]
-    : [["TWSE", fetchTwseMonth], ["TPEx", fetchTpexMonth]];
+  const all = [["TWSE", fetchTwseMonth], ["TPEx", fetchTpexMonth]];
+  const order = known ? all.filter(([m]) => m === known) : (TSE_OVERRIDE.has(code) ? [all[1], all[0]] : all);
   for (const [market, fn] of order) {
     const candles = await tryMarket(fn);
     if (candles.length >= 30) return { candles, market };
@@ -92,7 +107,9 @@ async function fetchOfficial(code) {
 }
 
 async function fetchYahooDaily(code) {
-  for (const [suffix, market] of [["TW", "TWSE"], ["TWO", "TPEx"]]) {
+  const suffixes = stockMarket(code) === "TPEx" && !TSE_OVERRIDE.has(code)
+    ? [["TWO", "TPEx"], ["TW", "TWSE"]] : [["TW", "TWSE"], ["TWO", "TPEx"]];
+  for (const [suffix, market] of suffixes) {
     try {
       const url =
         `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}.${suffix}` +
@@ -118,12 +135,12 @@ async function fetchYahooDaily(code) {
 }
 
 async function fetchMisQuote(code) {
-  for (const exchange of ["tse", "otc"]) {
+  for (const exchange of (stockMarket(code) === "TPEx" && !TSE_OVERRIDE.has(code) ? ["otc", "tse"] : ["tse", "otc"])) {
     try {
       const url =
         "https://mis.twse.com.tw/stock/api/getStockInfo.jsp" +
         `?ex_ch=${exchange}_${encodeURIComponent(code)}.tw&json=1&delay=0`;
-      const d = await fetchJson(url);
+      const d = await fetchJson(url, 4000);
       const m = (d.msgArray || []).find((x) => x && x.c === code);
       if (!m || !m.n) continue;
       const price = num(m.z) ?? num(m.trade && m.trade.z);
@@ -323,7 +340,12 @@ module.exports = async (req, res) => {
       return;
     }
     const hit = cache.get(code);
-    if (hit && Date.now() - hit.at < CACHE_MS) { res.status(200).json(hit.payload); return; }
+    if (hit && Date.now() - hit.at < CACHE_MS) {
+      res.setHeader("Cache-Control", "public, s-maxage=600, stale-while-revalidate=3600");
+      res.status(200).json(hit.payload); return;
+    }
+    const stale = hit ? hit.payload : null;
+    const misPromise = isIndexCode(code) ? null : fetchMisQuote(code).catch(() => null);
 
     let source = "official";
     let sourceLabel = "證交所／櫃買官方歷史日資料";
@@ -335,14 +357,22 @@ module.exports = async (req, res) => {
         sourceLabel = idx.sourceLabel;
       }
     } else {
-      got = await fetchOfficial(code).catch(() => null);
+      /* 官方 8 秒內沒回就改用 Yahoo，不讓前端等到逾時 */
+      const officialP = fetchOfficial(code).catch(() => null);
+      got = await Promise.race([officialP, new Promise((r) => setTimeout(() => r(null), 8000))]);
+      if (!got) {
+        got = await fetchYahooDaily(code).catch(() => null);
+        if (got) { source = "yahoo"; sourceLabel = "Yahoo Finance 日K（備援）"; }
+        else got = await officialP; // Yahoo 也失敗才等官方
+      }
     }
     if (!got) {
-      got = await fetchYahooDaily(code).catch(() => null);
-      source = "yahoo";
-      sourceLabel = "Yahoo Finance 日K（備援）";
-    }
-    if (!got) {
+      if (stale) {
+        res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=3600");
+        res.status(200).json({ ...stale, stale: true,
+          statusLabel: (stale.statusLabel || "") + "｜快取判讀（來源暫時逾時）" });
+        return;
+      }
       res.status(404).json({ error: `找不到 ${code} 的歷史資料，請確認代號。` });
       return;
     }
@@ -367,7 +397,7 @@ module.exports = async (req, res) => {
           open: q.open, high: q.high, low: q.low, volumeLots: null };
       }
     } else {
-      quote = await fetchMisQuote(code).catch(() => null);
+      quote = await misPromise;
     }
     if (quote) {
       name = quote.name;
@@ -401,7 +431,7 @@ module.exports = async (req, res) => {
       updatedAt: new Date().toISOString(),
     };
     cache.set(code, { at: Date.now(), payload });
-    res.setHeader("Cache-Control", "public, s-maxage=600, stale-while-revalidate=600");
+    res.setHeader("Cache-Control", "public, s-maxage=600, stale-while-revalidate=3600");
     res.status(200).json(payload);
   } catch (e) {
     res.status(500).json({ error: "技術分析載入失敗：" + e.message });

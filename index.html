@@ -1387,41 +1387,121 @@ function preserveScroll(update) {
 /* K線三區塊程式在 kchart.js（renderStockInfo 等），index 過大拆出 */
 
 
-async function loadTechnical(code) {
+function renderTechnical(d, note) {
   const box = document.getElementById("lookup-technical");
-  if (!quoteData) box.innerHTML = `<div class="tech-card" style="min-height:200px"><div class="tech-title">技術分析</div><div class="tech-meta">載入日線判讀中…</div></div>`;
+  techData = d;
+  const ind = d.indicators;
+  const item = (title, vals, text) =>
+    `<div class="tech-item"><h4>${title}</h4><div class="vals">${vals}</div><p>${esc(text)}</p></div>`;
+  preserveScroll(() => {
+    box.innerHTML = `<div class="tech-card">
+      <div class="tech-title">技術判讀（日線）</div>
+      <div class="tech-meta">資料日期 ${esc(d.asOf)}｜${esc(d.statusLabel)}｜來源：${esc(d.sourceLabel)}｜計算用 ${d.tradingDays} 個交易日${note ? "｜" + esc(note) : ""}</div>
+      <div class="tech-grid">
+        ${item("均線與多空排列", `MA5 ${fmt(ind.ma.ma5)}｜MA10 ${fmt(ind.ma.ma10)}｜MA20 ${fmt(ind.ma.ma20)}｜MA60 ${fmt(ind.ma.ma60)}`, ind.ma.text)}
+        ${item("布林通道（20日）", `上軌 ${fmt(ind.bollinger.upper)}｜中軌 ${fmt(ind.bollinger.mid)}｜下軌 ${fmt(ind.bollinger.lower)}｜%B ${ind.bollinger.pctB === null ? "—" : ind.bollinger.pctB}`, ind.bollinger.text)}
+        ${item("OBV 量能", `OBV ${fmt(ind.obv.value)} 張`, ind.obv.text)}
+        ${item("RSI(14)", `${fmt(ind.rsi.value)}`, ind.rsi.text)}
+        ${item("KD(9,3,3)", `K ${fmt(ind.kd.k)}｜D ${fmt(ind.kd.d)}`, ind.kd.text)}
+        ${item("MACD(12,26,9)", `DIF ${fmt(ind.macd.dif)}｜DEA ${fmt(ind.macd.dea)}｜柱 ${fmt(ind.macd.hist)}`, ind.macd.text)}
+        ${item("支撐／壓力", `20日 ${fmt(ind.supportResistance.d20.support)}／${fmt(ind.supportResistance.d20.resistance)}｜60日 ${fmt(ind.supportResistance.d60.support)}／${fmt(ind.supportResistance.d60.resistance)}`, ind.supportResistance.text)}
+      </div>
+      <div class="tech-meta" style="margin-top:10px">${esc(d.disclaimer)}</div>
+    </div>`;
+  });
+}
+/* API 逾時降級：用已載入的日K在本機算判讀，不重複打慢來源 */
+function computeLocalTechnical(code) {
+  const src = (kCache && kCache[code + ":d"] && kCache[code + ":d"].candles) ||
+    (kPeriod === "d" ? kCandles : null);
+  if (!src || src.length < 60) return null;
+  const cs = src.filter((c) => c.close !== null && c.close !== undefined);
+  if (cs.length < 60) return null;
+  const closes = cs.map((c) => c.close), n = closes.length, last = n - 1, price = closes[last];
+  const sma = (p, i) => i + 1 < p ? null : closes.slice(i - p + 1, i + 1).reduce((a, b) => a + b, 0) / p;
+  const ma5 = sma(5, last), ma10 = sma(10, last), ma20 = sma(20, last), ma60 = sma(60, last);
+  const w20 = closes.slice(-20), mid = ma20;
+  const sd = Math.sqrt(w20.reduce((a, b) => a + (b - mid) ** 2, 0) / 20);
+  const upper = mid + 2 * sd, lower = mid - 2 * sd;
+  const pctB = upper === lower ? null : (price - lower) / (upper - lower);
+  let obv = 0; const obvArr = cs.map((c, i) => { if (i > 0) obv += Math.sign(c.close - cs[i - 1].close) * (c.volumeLots || 0); return obv; });
+  let gain = 0, loss = 0;
+  for (let i = last - 13; i <= last; i++) { const d = closes[i] - closes[i - 1]; if (d > 0) gain += d; else loss -= d; }
+  gain /= 14; loss /= 14;
+  const rsi = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+  let K = 50, D = 50;
+  cs.forEach((c, i) => { if (i < 8) return; const w = cs.slice(i - 8, i + 1);
+    const hh = Math.max(...w.map((x) => x.high ?? x.close)), ll = Math.min(...w.map((x) => x.low ?? x.close));
+    const rsv = hh === ll ? 50 : ((c.close - ll) / (hh - ll)) * 100;
+    K = (2 / 3) * K + (1 / 3) * rsv; D = (2 / 3) * D + (1 / 3) * K; });
+  const ema = (arr, p) => { const k = 2 / (p + 1); let prev = null; return arr.map((v, i) => {
+    if (i < p - 1) return null;
+    prev = prev === null ? arr.slice(0, p).reduce((a, b) => a + b, 0) / p : v * k + prev * (1 - k); return prev; }); };
+  const e12 = ema(closes, 12), e26 = ema(closes, 26);
+  const difArr = closes.map((_, i) => e12[i] !== null && e26[i] !== null ? e12[i] - e26[i] : null);
+  const difVals = difArr.filter((v) => v !== null), deaVals = ema(difVals, 9);
+  const dif = difArr[last], dea = deaVals[deaVals.length - 1];
+  const sr = (days) => { const w = cs.slice(-days); return {
+    support: Math.min(...w.map((c) => c.low ?? c.close)),
+    resistance: Math.max(...w.map((c) => c.high ?? c.close)) }; };
+  const r2 = (v) => v === null || v === undefined ? null : +v.toFixed(2);
+  const arrangement = ma5 > ma10 && ma10 > ma20 && ma20 > ma60 ? "多頭排列（5>10>20>60），短中長期趨勢偏多"
+    : ma5 < ma10 && ma10 < ma20 && ma20 < ma60 ? "空頭排列（5<10<20<60），短中長期趨勢偏空"
+    : price > ma20 && price > ma60 ? "價格在月線與季線之上，中期趨勢偏多"
+    : price < ma20 && price < ma60 ? "價格在月線與季線之下，中期趨勢偏空" : "均線交錯，方向不明顯";
+  return { code, asOf: cs[last].date.slice(0, 10), statusLabel: "本機計算（判讀 API 逾時降級）",
+    sourceLabel: (kMeta && kMeta.sourceLabel) || "已載入日K", tradingDays: n,
+    disclaimer: "技術指標為落後指標，僅供資料判定參考，非投資建議、不保證獲利。",
+    indicators: {
+      ma: { ma5: r2(ma5), ma10: r2(ma10), ma20: r2(ma20), ma60: r2(ma60),
+        text: `${arrangement}；價格${price > ma5 ? "在" : "跌破"} 5 日線、${price > ma20 ? "在" : "跌破"}月線（20 日）、${price > ma60 ? "在" : "跌破"}季線（60 日）。` },
+      bollinger: { upper: r2(upper), mid: r2(mid), lower: r2(lower), pctB: pctB === null ? null : +pctB.toFixed(3),
+        text: pctB >= 0.99 ? `價格觸及布林上軌（%B=${pctB.toFixed(2)}），短線偏熱。`
+          : pctB <= 0.01 ? `價格觸及布林下軌（%B=${pctB.toFixed(2)}），短線偏弱。`
+          : `價格在布林通道${pctB > 0.5 ? "上半部" : "下半部"}（%B=${pctB.toFixed(2)}），未觸及上下軌。` },
+      obv: { value: obvArr[last], text: obvArr[last] > obvArr[last - 20] && obvArr[last] > obvArr[last - 5]
+        ? "OBV 近 20 日與近 5 日都往上，量能方向偏多。" : obvArr[last] < obvArr[last - 20] && obvArr[last] < obvArr[last - 5]
+        ? "OBV 近 20 日與近 5 日都往下，量能方向偏空。" : "OBV 方向交錯，量能方向不明顯。" },
+      rsi: { value: r2(rsi), text: `RSI(14)=${rsi.toFixed(1)}，${rsi >= 70 ? "進入超買區（≥70）" : rsi <= 30 ? "進入超賣區（≤30）" : "在中性區間（30–70）"}。` },
+      kd: { k: r2(K), d: r2(D), text: `K=${K.toFixed(1)}、D=${D.toFixed(1)}，${K >= 80 ? "KD 超買區（≥80）" : K <= 20 ? "KD 超賣區（≤20）" : "KD 中性區間"}。` },
+      macd: { dif: r2(dif), dea: r2(dea), hist: r2((dif - dea) * 2),
+        text: `DIF=${dif.toFixed(2)}、DEA=${dea.toFixed(2)}，柱狀${(dif - dea) * 2 > 0 ? "為正（多方動能）" : "為負（空方動能）"}。` },
+      supportResistance: { d20: sr(20), d60: sr(60),
+        text: `近 20 日支撐 ${sr(20).support}／壓力 ${sr(20).resistance}；近 60 日支撐 ${sr(60).support}／壓力 ${sr(60).resistance}（區間高低點，僅供參考）。` },
+    } };
+}
+async function loadTechnical(code, attempt) {
+  const box = document.getElementById("lookup-technical");
+  attempt = attempt || 0;
+  const cached = stockLocalCache.get(code);
+  if (attempt === 0 && cached && cached.tech) {
+    renderTechnical(cached.tech, "快取判讀 " + new Date(cached.at).toLocaleTimeString("zh-TW", { hour12: false }) + "，背景更新中");
+  } else if (!quoteData && attempt === 0) {
+    box.innerHTML = `<div class="tech-card" style="min-height:200px"><div class="tech-title">技術分析</div><div class="tech-meta">載入日線判讀中…</div></div>`;
+  }
   try {
-    const r = await fetchWithTimeout("/api/technical?code=" + encodeURIComponent(code), 20000);
+    const r = await fetchWithTimeout("/api/technical?code=" + encodeURIComponent(code), 15000);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
-    if (lookupCode !== code) return; // 已切換到別檔
-    techData = d;
-    const ind = d.indicators;
-    const item = (title, vals, text) =>
-      `<div class="tech-item"><h4>${title}</h4><div class="vals">${vals}</div><p>${esc(text)}</p></div>`;
-    preserveScroll(() => {
-      box.innerHTML = `<div class="tech-card">
-        <div class="tech-title">技術判讀（日線）</div>
-        <div class="tech-meta">資料日期 ${esc(d.asOf)}｜${esc(d.statusLabel)}｜來源：${esc(d.sourceLabel)}｜計算用 ${d.tradingDays} 個交易日</div>
-        <div class="tech-grid">
-          ${item("均線與多空排列", `MA5 ${fmt(ind.ma.ma5)}｜MA10 ${fmt(ind.ma.ma10)}｜MA20 ${fmt(ind.ma.ma20)}｜MA60 ${fmt(ind.ma.ma60)}`, ind.ma.text)}
-          ${item("布林通道（20日）", `上軌 ${fmt(ind.bollinger.upper)}｜中軌 ${fmt(ind.bollinger.mid)}｜下軌 ${fmt(ind.bollinger.lower)}｜%B ${ind.bollinger.pctB === null ? "—" : ind.bollinger.pctB}`, ind.bollinger.text)}
-          ${item("OBV 量能", `OBV ${fmt(ind.obv.value)} 張`, ind.obv.text)}
-          ${item("RSI(14)", `${fmt(ind.rsi.value)}`, ind.rsi.text)}
-          ${item("KD(9,3,3)", `K ${fmt(ind.kd.k)}｜D ${fmt(ind.kd.d)}`, ind.kd.text)}
-          ${item("MACD(12,26,9)", `DIF ${fmt(ind.macd.dif)}｜DEA ${fmt(ind.macd.dea)}｜柱 ${fmt(ind.macd.hist)}`, ind.macd.text)}
-          ${item("支撐／壓力", `20日 ${fmt(ind.supportResistance.d20.support)}／${fmt(ind.supportResistance.d20.resistance)}｜60日 ${fmt(ind.supportResistance.d60.support)}／${fmt(ind.supportResistance.d60.resistance)}`, ind.supportResistance.text)}
-        </div>
-        <div class="tech-meta" style="margin-top:10px">${esc(d.disclaimer)}</div>
-      </div>`;
-    });
+    if (lookupCode !== code) return;
+    stockLocalCache.set(code, { tech: d });
+    renderTechnical(d, d.stale ? "快取判讀" : "");
     try { renderStockInfo(); } catch (e) { if (!quoteData) showStockError(code, e); }
     if (pendingTechScroll) { pendingTechScroll = false; scrollToTechnical(); }
   } catch (e) {
     if (lookupCode !== code) return;
-    preserveScroll(() => {
-      box.innerHTML = `<div class="tech-card"><div class="tech-title">技術分析</div><p class="error">載入失敗：${esc(e.message)}</p></div>`;
-    });
+    if (attempt < 1) { setTimeout(() => { if (lookupCode === code) loadTechnical(code, attempt + 1); }, 800); return; }
+    const local = computeLocalTechnical(code);
+    if (local) { renderTechnical(local, ""); }
+    else if (!(cached && cached.tech)) {
+      preserveScroll(() => {
+        box.innerHTML = `<div class="tech-card"><div class="tech-title">技術分析</div>
+          <p class="error">判讀載入失敗：${esc(e.message)}</p>
+          <button type="button" id="tech-retry">重試判讀</button></div>`;
+      });
+      const btn = document.getElementById("tech-retry");
+      if (btn) btn.addEventListener("click", () => loadTechnical(code, 0));
+    }
     if (pendingTechScroll) { pendingTechScroll = false; scrollToTechnical(); }
   }
 }
@@ -2146,11 +2226,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-16.1"></script>
+<script src="/kchart.js?v=2026-12-16.2"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-16.1";
+const APP_VERSION = "2026-12-16.2";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
