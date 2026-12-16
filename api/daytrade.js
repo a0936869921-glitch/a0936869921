@@ -237,7 +237,62 @@ async function fetchIntraday(q) {
       if (Math.sign(bars[i].c - bars[i].o) === lastDir) consec++;
       else break;
     }
+    // 急拉/急跌（1分線主要判讀，使用者預設：大單湧進、K線45度角以上上揚/下挫）
+    // 量化定義：近5根1分K收盤線性斜率陡峭（|斜率|>=門檻/5 每分鐘，5分總移動>=門檻），
+    // 門檻=clamp(今日振幅%*0.18, 0.6%, 1.5%) 依振幅校正防低價/低波動誤判；
+    // 且5根中>=3根同向（或連>=3根同向）、近5分均量>=前20分均量1.5倍（量增）。
+    // 3根極端版：3分移動>=門檻*0.75、連3根同向、量比>=1.8倍。
+    const dayHigh = Math.max(...bars.map(b => b.h)), dayLow = Math.min(...bars.map(b => b.l));
+    const rangePct = last ? (dayHigh - dayLow) / last * 100 : 0;
+    const surgeThresh = Math.min(1.5, Math.max(0.6, rangePct * 0.18));
+    const win5 = bars.slice(-5), win3 = bars.slice(-3);
+    const base5 = bars.length > 5 ? bars[bars.length - 6].c : (win5[0] && win5[0].o);
+    const base3 = bars.length > 3 ? bars[bars.length - 4].c : (win3[0] && win3[0].o);
+    const move5 = base5 ? (last - base5) / base5 * 100 : 0;
+    const move3 = base3 ? (last - base3) / base3 * 100 : 0;
+    // 線性回歸斜率（%/分鐘，45度等效陡峭度）
+    const slopeOf = (win) => {
+      const n = win.length; if (n < 2 || !win[0].c) return 0;
+      const mx = (n - 1) / 2, my = win.reduce((a, b) => a + b.c, 0) / n;
+      let num = 0, den = 0;
+      win.forEach((b, i) => { num += (i - mx) * (b.c - my); den += (i - mx) * (i - mx); });
+      return den ? (num / den) / win[0].c * 100 : 0;
+    };
+    const slope5 = slopeOf(win5);
+    const sameDir5 = win5.filter(b => Math.sign(b.c - b.o) === Math.sign(move5)).length;
+    const prior20 = bars.slice(Math.max(0, bars.length - 25), Math.max(0, bars.length - 5));
+    const avgPrior = prior20.length ? prior20.reduce((a, b) => a + b.v, 0) / prior20.length : 0;
+    const avgWin5 = win5.length ? win5.reduce((a, b) => a + b.v, 0) / win5.length : 0;
+    const avgWin3 = win3.length ? win3.reduce((a, b) => a + b.v, 0) / win3.length : 0;
+    const surgeVolRatio = avgPrior ? avgWin5 / avgPrior : null;
+    const surgeVolRatio3 = avgPrior ? avgWin3 / avgPrior : null;
+    let surge = null;
+    if (bars.length >= 6 && Math.abs(move5) >= surgeThresh &&
+        Math.abs(slope5) >= surgeThresh / 5 * 0.8 &&
+        (sameDir5 >= 3 || consec >= 3) &&
+        surgeVolRatio !== null && surgeVolRatio >= 1.5)
+      surge = move5 > 0 ? "up" : "down";
+    else if (bars.length >= 4 && Math.abs(move3) >= surgeThresh * 0.75 &&
+        consec >= 3 && Math.sign(consec * lastDir) === Math.sign(move3) &&
+        surgeVolRatio3 !== null && surgeVolRatio3 >= 1.8)
+      surge = move3 > 0 ? "up" : "down";
+    // 動能減弱：最後2根斜率放緩至前段一半以下，或最後2分均量縮至急拉期6成以下，或末根反向
+    let surgeWeakening = false;
+    if (surge) {
+      const sgn = surge === "up" ? 1 : -1;
+      const slopeLast2 = slopeOf(bars.slice(-3));
+      const avgLast2 = bars.slice(-2).reduce((a, b) => a + b.v, 0) / 2;
+      surgeWeakening = Math.sign(slopeLast2) !== sgn ||
+        Math.abs(slopeLast2) < Math.abs(slope5) * 0.5 ||
+        (avgWin5 > 0 && avgLast2 < avgWin5 * 0.6) ||
+        lastDir === -sgn;
+    }
     return {
+      surge, surgeMovePct: Math.round(move5 * 100) / 100,
+      surgeSlopePctPerMin: Math.round(slope5 * 1000) / 1000,
+      surgeVolRatio: surgeVolRatio !== null ? Math.round(surgeVolRatio * 100) / 100 : null,
+      surgeThreshPct: Math.round(surgeThresh * 100) / 100,
+      surgeSameDir: sameDir5, surgeWeakening,
       vol1mRatio: avgVol1m ? Math.round(lastBar.v / avgVol1m * 100) / 100 : null,
       bar1mDir: lastDir, consecBars: consec * lastDir,
       mom1Pct: bars.length > 1 ? pct(lastBar.c, bars[bars.length - 2].c) : null,
@@ -303,8 +358,19 @@ function directionOf(q, intervalPct) {
     if (q.mom15Pct >= 1) mo += 1; else if (q.mom15Pct <= -1) mo -= 1;
     add("動能", mo, `5分${q.mom5Pct}%、15分${q.mom15Pct}%`);
   } else add("動能", 0, "無資料降權");
-  // 1分線：單根不單獨決定方向，需與5分動能同向才加分，矛盾只標註
-  if (!miss && q.vol1mRatio !== null && q.vol1mRatio !== undefined) {
+  // 1分線主要判讀＝急拉/急跌（45度陡峭+同向K+量增）：偵測到加權±3，
+  // 動能減弱時降為±1並提醒追高/殺低與量能衰竭風險；無急拉急跌時退回原1分因子±2。
+  if (!miss && q.surge) {
+    const sgn = q.surge === "up" ? 1 : -1;
+    const pts = q.surgeWeakening ? 1 : 3;
+    add(q.surge === "up" ? "⚡急拉" : "⚡急跌", sgn * pts,
+      `近5分${q.surgeMovePct > 0 ? "+" : ""}${q.surgeMovePct}%（門檻${q.surgeThreshPct}%）、斜率${q.surgeSlopePctPerMin}%/分、` +
+      `5根中${q.surgeSameDir}根同向、量比${q.surgeVolRatio}倍` +
+      (q.surgeWeakening ? "，但斜率放緩/量縮，動能減弱，追高殺低風險高"
+                        : q.surge === "up" ? "，大單湧進急拉，留意追高風險"
+                        : "，大單湧出急跌，留意殺低/回補風險") +
+      "（Yahoo分鐘線可能延遲）");
+  } else if (!miss && q.vol1mRatio !== null && q.vol1mRatio !== undefined) {
     const momSign = Math.sign(q.mom5Pct || 0);
     let one = 0; const notes = [`1分量比${q.vol1mRatio}倍`];
     if (Math.abs(q.consecBars || 0) >= 3) notes.push(`連${Math.abs(q.consecBars)}根${q.consecBars > 0 ? "紅K" : "黑K"}`);
@@ -314,7 +380,7 @@ function directionOf(q, intervalPct) {
     }
     if (Math.abs(q.consecBars || 0) >= 3 && Math.sign(q.consecBars) === momSign && momSign !== 0)
       one += momSign;
-    add("1分線", Math.max(-2, Math.min(2, one)), notes.join("、") + "（Yahoo分鐘線可能延遲）");
+    add("1分線", Math.max(-2, Math.min(2, one)), notes.join("、") + "（無急拉急跌，Yahoo分鐘線可能延遲）");
   } else add("1分線", 0, "無1分線資料降權");
   // 量能方向：爆量區間漲跌優先，否則量比x漲跌
   let vol = 0; const volNotes = [`量比${q.volumeRatio}倍`];
@@ -362,7 +428,12 @@ function directionOf(q, intervalPct) {
            vwap: q.vwap ?? null, vwapDistPct: q.vwapDistPct ?? null,
            mom5Pct: q.mom5Pct ?? null, mom15Pct: q.mom15Pct ?? null,
            orBreakout: q.orBreakout ?? null, vol1mRatio: q.vol1mRatio ?? null,
-           consecBars: q.consecBars ?? null, intradayMissing: !!miss };
+           consecBars: q.consecBars ?? null, intradayMissing: !!miss,
+           surge: q.surge ?? null, surgeMovePct: q.surgeMovePct ?? null,
+           surgeSlopePctPerMin: q.surgeSlopePctPerMin ?? null,
+           surgeVolRatio: q.surgeVolRatio ?? null,
+           surgeThreshPct: q.surgeThreshPct ?? null,
+           surgeWeakening: !!q.surgeWeakening };
 }
 
 module.exports = async (req, res) => {
@@ -520,7 +591,8 @@ module.exports = async (req, res) => {
         "量比25（今日量/20日均量依盤中進度推估）+盤中動能15（VWAP距離5、開盤區間突破4、15分動能3、成交金額3）+市值價格10。" +
         "OBV/布林日線名單已移除當沖計分（太慢），只在趨勢分析分頁。" +
         "基準日為最近收盤日，盤中每30秒刷新（伺服器快取55秒）。",
-      disclaimer: "當沖推薦為資料排行，依盤中量能/波動/流動性評分，非買賣建議、不保證獲利，當沖風險高請自行判斷。方向判讀只用盤中因子：VWAP位置±3、開盤區間突破±2、5/15分動能±2、1分線±2（需與5分動能同向才加分）、量能方向±2、價格位置±2、VWAP斜率±1，總分>=4偏多・買進方向、<=-4偏空・賣空方向、正負面向各>=2標訊號不一致不硬判；OBV/布林日線已移除計分。無1分線資料時因子降權並註明。賣空（先賣後買）僅限可當沖賣出標的，需注意借券/融券與漲停限制。",
+      disclaimer: "當沖推薦為資料排行，依盤中量能/波動/流動性評分，非買賣建議、不保證獲利，當沖風險高請自行判斷。方向判讀只用盤中因子：VWAP位置±3、開盤區間突破±2、5/15分動能±2、1分線急拉/急跌±3（見下）、量能方向±2、價格位置±2、VWAP斜率±1，總分>=4偏多・買進方向、<=-4偏空・賣空方向、正負面向各>=2標訊號不一致不硬判；OBV/布林日線已移除計分。" +
+        "⚡急拉/急跌定義（1分線主要判讀，大單湧進、K線45度角以上上揚/下挫的量化）：近5根1分K總移動>=門檻（門檻=今日振幅%×0.18，夾在0.6%~1.5%間依振幅校正）、收盤斜率陡峭（>=門檻/5×0.8 %/分鐘）、5根中>=3根同向（或連>=3根）、近5分均量>=前20分均量1.5倍；或3分鐘極端版（3分移動>=門檻×0.75、連3根同向、量比>=1.8倍）。急拉偏多+3、急跌偏空-3；斜率放緩/量縮標動能減弱降為±1。急拉追高、急跌殺低風險高，量能衰竭時容易反轉，請自行判斷。無1分線資料時因子降權並註明。賣空（先賣後買）僅限可當沖賣出標的，需注意借券/融券與漲停限制。",
       ranked,
     };
     cachedPayload = payload;

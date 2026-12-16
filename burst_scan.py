@@ -529,12 +529,29 @@ def detect(series, now_ts, source):
     }
 
 
+def surge_of(mom5_pct, vol_ratio, high, low, price):
+    """急拉/急跌（1分線主要判讀的取樣版）：近5分移動>=門檻（振幅%*0.25，
+    夾0.6%~1.5%）且爆量倍數>=2.5（大單湧進）。回 'up'/'down'/None。"""
+    if mom5_pct is None or not price or not high or not low:
+        return None
+    thresh = min(1.5, max(0.6, (high - low) / price * 100 * 0.18))
+    if abs(mom5_pct) >= thresh and (vol_ratio or 0) >= 2.5:
+        return "up" if mom5_pct > 0 else "down"
+    return None
+
+
 def direction_of(price, prev_close, open_price, high, low, interval_pct=None,
-                 vwap=None, mom5_pct=None):
+                 vwap=None, mom5_pct=None, surge=None):
     """方向判讀 v2（只用盤中因子，OBV/布林日線不計分，非買賣建議）：
-    取樣VWAP位置/5分動能/漲跌幅/相對開盤/振幅位置/爆量區間漲跌。
+    取樣VWAP位置/5分動能/漲跌幅/相對開盤/振幅位置/爆量區間漲跌；
+    ⚡急拉/急跌（45度陡峭+量增）加權±2並標示，留意追高殺低風險。
     >=3 偏多・買進方向、<=-3 偏空・賣空方向、其餘中性觀察。"""
-    score, reasons = 0, []
+    score0, reasons0 = 0, []
+    if surge == "up":
+        score0 += 2; reasons0.append("⚡急拉中（留意追高風險）")
+    elif surge == "down":
+        score0 -= 2; reasons0.append("⚡急跌中（留意殺低/回補風險）")
+    score, reasons = score0, reasons0
     if price and prev_close:
         chg = (price - prev_close) / prev_close * 100
         if chg >= 2: score += 2; reasons.append(f"漲幅{chg:.1f}%")
@@ -567,7 +584,9 @@ def direction_of(price, prev_close, open_price, high, low, interval_pct=None,
         label, key = "偏空・賣空方向", "short"
     else:
         label, key = "中性觀察", "neutral"
-    return {"direction": key, "direction_label": label,
+    return {"direction": key, "direction_label": label, "surge": surge,
+            "surge_label": ("⚡急拉中" if surge == "up" else
+                            "⚡急跌中" if surge == "down" else None),
             "direction_score": score, "direction_reasons": reasons}
 
 
@@ -618,6 +637,10 @@ def self_test():
     assert direction_of(105, 100, 101, 106, 100, 0.5, 102, 0.8)["direction"] == "long"
     assert direction_of(95, 100, 99, 100, 94, -0.5, 98, -0.8)["direction"] == "short"
     assert direction_of(100.2, 100, 100.1, 101, 99, 0.0)["direction"] == "neutral"
+    assert surge_of(1.5, 3.0, 106, 100, 105) == "up"
+    assert surge_of(-1.8, 3.0, 100, 94, 95) == "down"
+    assert surge_of(0.3, 3.0, 106, 100, 105) is None
+    assert direction_of(105, 100, 101, 106, 100, 0.5, 102, 1.5, "up")["surge_label"] == "⚡急拉中"
     print("self-test OK", json.dumps(d, ensure_ascii=False),
           "excluded", meta["count"])
     return 0
@@ -767,9 +790,11 @@ def main(argv=None):
             past5 = [p for p in pts if now_ts - 360 <= p[0] <= now_ts - 240]
             if past5 and price:
                 mom5_pct = round((price - past5[0][2]) / past5[0][2] * 100, 2)
+        surge = surge_of(mom5_pct, max(d["ratio_1m"] or 0, d["ratio_5m"] or 0),
+                         high, low, price)
         hits.append({
             **direction_of(price, prev_close, open_price, high, low, interval_pct,
-                           sample_vwap, mom5_pct),
+                           sample_vwap, mom5_pct, surge),
             "interval_pct": interval_pct,
             "code": code, "name": name, "market": info["market"],
             "price": price, "change_pct": change_pct, "prev_close": prev_close,

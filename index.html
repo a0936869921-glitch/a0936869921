@@ -138,6 +138,10 @@
   .dt-reasons { display: block; margin-top: 2px; color: #888; font-size: .9rem; }
   .dir-badge { border-radius: 6px; padding: 2px 8px; font-size: .85rem; font-weight: 800; color: #fff; }
   .dir-long { background: #d32f2f; } .dir-short { background: #2e7d32; } .dir-neutral { background: #757575; }
+  .surge-badge { border-radius: 6px; padding: 2px 8px; font-size: .85rem; font-weight: 900; color: #fff; }
+  .surge-up { background: #b71c1c; box-shadow: 0 0 0 2px #ffd600 inset; }
+  .surge-down { background: #1b5e20; box-shadow: 0 0 0 2px #ffd600 inset; }
+  .surge-weak { opacity: .65; }
   .dt-factors { display: block; margin-top: 2px; color: #aaa; font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
   .sort-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
   .sort-row select { font: inherit; font-size: 16px; min-height: 44px; border-radius: 8px; padding: 6px 10px; }
@@ -810,13 +814,22 @@ function renderDaytradeLists() {
   if (!dtData) return;
   const burstAll = dtData.burst || [], rankedAll = dtData.ranked || [];
   const counts = { all: burstAll.length + rankedAll.length, long: 0, short: 0, neutral: 0 };
-  [...burstAll, ...rankedAll].forEach((q) => { counts[q.direction || "neutral"] = (counts[q.direction || "neutral"] || 0) + 1; });
+  let surgeUp = 0, surgeDown = 0;
+  [...burstAll, ...rankedAll].forEach((q) => {
+    counts[q.direction || "neutral"] = (counts[q.direction || "neutral"] || 0) + 1;
+    if (q.surge === "up") surgeUp++; else if (q.surge === "down") surgeDown++;
+  });
   document.querySelectorAll("#dt-dir-subtabs button").forEach((b) => {
-    b.textContent = `${DT_DIR_LABELS[b.dataset.dir]}（${counts[b.dataset.dir] || 0}檔）`;
+    const extra = b.dataset.dir === "long" && surgeUp ? ` ⚡急拉${surgeUp}`
+      : b.dataset.dir === "short" && surgeDown ? ` ⚡急跌${surgeDown}` : "";
+    b.textContent = `${DT_DIR_LABELS[b.dataset.dir]}（${counts[b.dataset.dir] || 0}檔）${extra}`;
     b.classList.toggle("active", b.dataset.dir === dtDirFilter);
   });
   const keep = (q) => dtDirFilter === "all" || (q.direction || "neutral") === dtDirFilter;
-  const burst = burstAll.filter(keep), ranked = rankedAll.filter(keep);
+  // ⚡急拉/急跌優先排前（同組內維持原排行）
+  const surgeFirst = (arr) => [...arr].sort((a, b) =>
+    (b.surge ? 1 : 0) - (a.surge ? 1 : 0));
+  const burst = surgeFirst(burstAll.filter(keep)), ranked = surgeFirst(rankedAll.filter(keep));
   const emptyMsg = dtDirFilter === "all" ? null
     : `<div class="notes"><p>目前「${DT_DIR_LABELS[dtDirFilter]}」方向無標的，切換分類或等自動刷新再看。</p></div>`;
   document.getElementById("dt-burst-list").innerHTML = burst.length
@@ -837,6 +850,7 @@ function dtRow(q, extraMeta) {
     `<span class="dt-head"><span class="dt-rank">${q.rank}</span>` +
     `<span class="dt-name">${esc(q.code)} ${esc(q.name)}</span>` +
     (q.source === "yahoo" ? '<span class="badge obv">備援</span>' : "") +
+    (q.surge ? `<span class="surge-badge surge-${q.surge}${q.surgeWeakening ? " surge-weak" : ""}">⚡${q.surge === "up" ? "急拉中" : "急跌中"}${q.surgeWeakening ? "・減弱" : ""}</span>` : "") +
     (q.directionLabel ? `<span class="dir-badge dir-${esc(q.direction || "neutral")}">${esc(q.directionLabel)}</span>` : "") +
     (q.score !== undefined ? `<span class="dt-score">評分 ${fmt(q.score)}</span>` : "") +
     `</span>` +
@@ -2264,11 +2278,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-16.3"></script>
+<script src="/kchart.js?v=2026-12-16.4"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-16.3";
+const APP_VERSION = "2026-12-16.4";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
