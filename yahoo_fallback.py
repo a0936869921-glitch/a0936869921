@@ -105,7 +105,7 @@ def fetch_yahoo_many(items, max_requests=200, max_workers=4, timeout=15,
         return quotes, stats
     # 防撞牆（2026-12-15）：並行上限 4、逐批錯峰+抖動啟動；
     # 403/429 立即取消未啟動請求，不硬打 Yahoo。
-    workers = max(1, min(max_workers, 4))
+    workers = max(1, min(max_workers, 6))
     pool = ThreadPoolExecutor(max_workers=workers)
     futures = {}
     try:

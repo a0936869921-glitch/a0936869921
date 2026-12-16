@@ -75,7 +75,7 @@ async function loadKline(code,period,force){
     const r=await fetchWithTimeout("/api/kline?code="+encodeURIComponent(code)+"&period="+encodeURIComponent(period)+(force?"&fresh=1":""),20000);
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(d.error||"HTTP "+r.status);
-    kCache[key]=d;kFetchedAt=Date.now();
+    kCache[key]=d;kFetchedAt=Date.now();if(period==="d"&&typeof stockLocalCache!=="undefined")stockLocalCache.set(code,{kline:d});
     if(lookupCode===code&&kPeriod===period)applyKline(d);
     return true;
   }catch(e){
@@ -201,7 +201,7 @@ function computeAllIndicators(){
   if(!kCandles.length){kComputed=null;return;}
   kComputed=indSettings.panels.map((panel,pi)=>{
     const out={};
-    for(const item of panel.items)if((item.on||(kForceDmi&&pi===2&&item.id==="dmi"))&&item.id!=="kline"){
+    for(const item of panel.items)if(((item.on&&!(kForceDmi&&pi===2))||(kForceDmi&&pi===2&&item.id==="dmi"))&&item.id!=="kline"){
       out[item.id]=computeIndicator(item.id,item.params,item.flag,kCandles);
       out[item.id].id=item.id;out[item.id].group=IND_GROUP[item.id]||item.id;}
     return out;});
@@ -219,6 +219,7 @@ function kValText(panelIdx,idx){
   if(!kComputed)return"";
   const panel=indSettings.panels[panelIdx],parts=[];
   for(const item of panel.items){
+    if(kForceDmi&&panelIdx===2&&item.id!=="dmi")continue;
     if(!item.on&&!(kForceDmi&&panelIdx===2&&item.id==="dmi"))continue;
     if(item.id==="kline")continue;
     const comp=kComputed[panelIdx][item.id];if(!comp)continue;
@@ -239,11 +240,12 @@ function renderStockInfo(){
   if(!q&&!d&&!lookupCode)return;
   ensureKline();
   const code=(q&&q.code)||(d&&d.code)||lookupCode;
-  const name=(q&&q.name)||(d&&d.name)||(kMeta&&kMeta.name)||"";
+  const name=(q&&q.name)||(d&&d.name)||(kMeta&&kMeta.name)||(typeof pendingStockName!=="undefined"?pendingStockName:"");
   const market=(q&&q.market)||(d&&d.market)||(kMeta&&kMeta.market);
   const last=kCandles.length?kCandles[kCandles.length-1]:null;
-  const price=q?q.price:(last?last.close:null);
-  const change=q?q.change:null,changePct=q?q.changePct:null;
+  const liveQ=(typeof liveByCode!=="undefined")?liveByCode.get(code):null;
+  const price=q?q.price:(last?last.close:(liveQ&&liveQ.available?liveQ.price:null));
+  const change=q?q.change:(liveQ&&liveQ.available?liveQ.change:null),changePct=q?q.changePct:(liveQ&&liveQ.available?liveQ.changePct:null);
   const cls=change>0?"si-up":change<0?"si-down":"si-flat";
   const sign=change>0?"+":"";
   const idx=kCandles.length?kSelIdx():null;
@@ -433,8 +435,8 @@ function drawKCharts(){
     const bw=Math.max(1,plotW/count*0.65);
     ctx.font="12px sans-serif";
     const panel=indSettings.panels[pi];
-    const showK=panel.items.some(it=>it.id==="kline"&&it.on);
-    const comps=panel.items.filter(it=>(it.on||(kForceDmi&&pi===2&&it.id==="dmi"))&&it.id!=="kline")
+    const showK=!(kForceDmi&&pi===2)&&panel.items.some(it=>it.id==="kline"&&it.on);
+    const comps=panel.items.filter(it=>((it.on&&!(kForceDmi&&pi===2))||(kForceDmi&&pi===2&&it.id==="dmi"))&&it.id!=="kline")
       .map(it=>kComputed[pi][it.id]).filter(Boolean);
     /* 依量級分組，各組自己的量尺（雙軸）；同組共用（價格組、0-100組） */
     const groups=new Map();

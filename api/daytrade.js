@@ -26,7 +26,7 @@ let cachedPayload = null;
 let cachedAt = 0;
 // 最新爆量標的：伺服器快取快照差分（前次累積量 vs 本次），標示實際間隔。
 // serverless 實例不保證存活，無前次快照時退回今日量比排行並如實標示口徑。
-let prevSnapshot = null; // { at: ms, lots: Map code->totalLots }
+let prevSnapshot = null; // { at: ms, lots: Map, prices: Map }
 const FORCE_MIN_MS = 10000; // 更新按鈕強制抓取最小間隔，防撞牆
 
 function num(v) {
@@ -201,6 +201,71 @@ function scoreQuote(q, elapsedFrac) {
   };
 }
 
+
+// 多因子方向判讀（2026-12-16）：價格位置/量能/趨勢/波動/資金流五面向各自給分向，
+// 互相矛盾（正負面向各>=2）標「訊號不一致」不硬給方向。資料判讀，非買賣建議。
+function directionOf(q, intervalPct) {
+  const factors = [];
+  const add = (name, score, note) => factors.push({ name, score, note });
+  // 價格位置：漲跌幅 + 相對開盤 + 振幅位置
+  let pos = 0; const posNotes = [];
+  if (q.changePct >= 2) { pos += 2; posNotes.push(`漲${q.changePct}%`); }
+  else if (q.changePct >= 0.5) { pos += 1; posNotes.push(`漲${q.changePct}%`); }
+  else if (q.changePct <= -2) { pos -= 2; posNotes.push(`跌${Math.abs(q.changePct)}%`); }
+  else if (q.changePct <= -0.5) { pos -= 1; posNotes.push(`跌${Math.abs(q.changePct)}%`); }
+  if (q.open && q.price) {
+    const rel = (q.price - q.open) / q.open * 100;
+    if (rel >= 0.5) { pos += 1; posNotes.push("站上開盤"); }
+    else if (rel <= -0.5) { pos -= 1; posNotes.push("跌破開盤"); }
+  } else posNotes.push("無開盤價降權");
+  if (q.high && q.low && q.high > q.low) {
+    const rp = (q.price - q.low) / (q.high - q.low);
+    if (rp >= 0.7) { pos += 1; posNotes.push("近高點"); }
+    else if (rp <= 0.3) { pos -= 1; posNotes.push("近低點"); }
+  }
+  add("價格位置", Math.max(-2, Math.min(2, pos)), posNotes.join("、") || "平盤附近");
+  // 量能：量比 + 爆量區間方向
+  let vol = 0; const volNotes = [`量比${q.volumeRatio}倍`];
+  if (intervalPct !== null && intervalPct !== undefined) {
+    if (intervalPct >= 0.3) { vol += 2; volNotes.push("爆量上攻"); }
+    else if (intervalPct <= -0.3) { vol -= 2; volNotes.push("爆量下殺"); }
+    else volNotes.push("爆量價格未動");
+  } else if (q.volumeRatio >= 1.5) {
+    vol += q.changePct > 0 ? 1 : q.changePct < 0 ? -1 : 0;
+    volNotes.push(q.changePct > 0 ? "量增價漲" : q.changePct < 0 ? "量增價跌" : "量增價平");
+  }
+  add("量能", Math.max(-2, Math.min(2, vol)), volNotes.join("、"));
+  // 趨勢：OBV上升/布林位置（盤後名單）
+  let trend = 0; const tNotes = [];
+  if (q.obvUp) { trend += 1; tNotes.push("OBV上升"); }
+  if (q.bollingerUpper) { trend += 1; tNotes.push("布林上緣"); }
+  if (q.bollingerLower) { trend -= 1; tNotes.push("布林下緣"); }
+  add("趨勢", trend, tNotes.join("、") || "不在OBV/布林名單");
+  // 波動：振幅大小只給強度不給方向，方向跟隨漲跌
+  let wave = 0;
+  if (q.amplitudePct >= 4) wave = q.changePct > 0 ? 1 : q.changePct < 0 ? -1 : 0;
+  add("波動", wave, `振幅${q.amplitudePct}%${q.amplitudePct >= 4 ? "（大）" : ""}`);
+  // 資金流：OBV盤中估算方向（漲跌方向x量）
+  const flow = q.changePct > 0.5 ? 1 : q.changePct < -0.5 ? -1 : 0;
+  add("資金流", flow, flow > 0 ? "量能往上估算" : flow < 0 ? "量能往下估算" : "方向不明");
+  const total = factors.reduce((a, f) => a + f.score, 0);
+  const posF = factors.filter((f) => f.score > 0).length;
+  const negF = factors.filter((f) => f.score < 0).length;
+  const conflict = posF >= 2 && negF >= 2;
+  let direction = "neutral", label = "中性觀察";
+  if (!conflict && total >= 3) { direction = "long"; label = "偏多・買進方向"; }
+  else if (!conflict && total <= -3) { direction = "short"; label = "偏空・賣空方向"; }
+  else if (conflict) label = "中性觀察（訊號不一致）";
+  const summary = conflict
+    ? `五面向互相矛盾（正${posF}/負${negF}），先觀察不硬判方向`
+    : direction === "long" ? "多數面向偏多，量價配合往上"
+    : direction === "short" ? "多數面向偏空，量價配合往下（賣空限可當沖賣出標的）"
+    : "面向力道不足，方向不明先觀察";
+  return { direction, directionLabel: label, directionScore: total,
+           directionConflict: conflict, directionFactors: factors,
+           directionSummary: summary };
+}
+
 module.exports = async (req, res) => {
   try {
     const force = req.query && (req.query.force === "1" || req.query.force === "true");
@@ -238,6 +303,7 @@ module.exports = async (req, res) => {
       const price = misPrice ?? (y ? y.price : null);
       if (price === null) { missingCount++; continue; }
       const prevClose = num(m.y) ?? (y ? y.prevClose : null) ?? i.prevClose;
+      const open = y ? null : num(m.o);
       const high = y ? y.high : num(m.h);
       const low = y ? y.low : num(m.l);
       const totalLots = y ? (y.totalLots ?? 0) : Math.trunc(num(m.v) ?? 0);
@@ -247,7 +313,7 @@ module.exports = async (req, res) => {
         ? Math.round(((price - prevClose) / prevClose) * 10000) / 100 : null;
       const marketCapYi = i.shares ? Math.round((price * i.shares) / 1e8 * 10) / 10 : null;
       quotes.push({
-        ...i, price, prevClose, high, low, totalLots, amplitudePct, changePct,
+        ...i, price, prevClose, open, high, low, totalLots, amplitudePct, changePct,
         marketCapYi,
         date: m.d || "",
         time: y ? y.time : m.t || (m.trade && m.trade.t) || "",
@@ -271,7 +337,7 @@ module.exports = async (req, res) => {
         totalLots: q.totalLots, avgLots20: Math.round(q.avgLots20),
         avgAmp20: q.avgAmp20, volumeRatio: q.volumeRatio, amountYi: q.amountYi,
         marketCapYi: q.marketCapYi, score: q.score, scoreParts: q.scoreParts,
-        reasons: q.reasons, obvUp: q.obvUp,
+        reasons: q.reasons, obvUp: q.obvUp, ...directionOf(q, null),
         bollingerUpper: q.bollingerUpper, bollingerLower: q.bollingerLower,
         source: q.source, time: q.time, date: q.date,
       }));
@@ -290,10 +356,12 @@ module.exports = async (req, res) => {
         const prevLots = prevSnapshot.lots.get(q.code);
         if (prevLots === undefined) return null;
         const deltaLots = q.totalLots - prevLots;
+        const prevPrice = prevSnapshot.prices ? prevSnapshot.prices.get(q.code) : null;
+        const intervalPct = prevPrice ? Math.round((q.price - prevPrice) / prevPrice * 10000) / 100 : null;
         const perMin = deltaLots / (snapAgeSec / 60);
         const avgPerMin = Math.max(q.avgLots20 / 270, 0.1);
         const burstRatio = perMin / avgPerMin;
-        return { q, deltaLots, burstRatio };
+        return { q, deltaLots, burstRatio, intervalPct };
       }).filter((x) => x && x.deltaLots >= 50 && x.burstRatio >= 2)
         .sort((a, b) => (b.burstRatio * Math.log10(1 + b.deltaLots)) -
                         (a.burstRatio * Math.log10(1 + a.deltaLots)))
@@ -304,7 +372,7 @@ module.exports = async (req, res) => {
           amplitudePct: x.q.amplitudePct, totalLots: x.q.totalLots,
           deltaLots: x.deltaLots, intervalSec: snapAgeSec,
           burstRatio: Math.round(x.burstRatio * 100) / 100,
-          volumeRatio: x.q.volumeRatio, amountYi: x.q.amountYi,
+          volumeRatio: x.q.volumeRatio, amountYi: x.q.amountYi, intervalPct: x.intervalPct, ...directionOf(x.q, x.intervalPct),
           marketCapYi: x.q.marketCapYi, reasons: x.q.reasons,
           source: x.q.source, time: x.q.time,
         }));
@@ -318,13 +386,14 @@ module.exports = async (req, res) => {
           price: q.price, changePct: q.changePct,
           amplitudePct: q.amplitudePct, totalLots: q.totalLots,
           deltaLots: null, intervalSec: null, burstRatio: null,
-          volumeRatio: q.volumeRatio, amountYi: q.amountYi,
+          volumeRatio: q.volumeRatio, amountYi: q.amountYi, intervalPct: null, ...directionOf(q, null),
           marketCapYi: q.marketCapYi, reasons: q.reasons,
           source: q.source, time: q.time,
         }));
     }
     prevSnapshot = { at: nowMs,
-      lots: new Map(quotes.map((q) => [q.code, q.totalLots])) };
+      lots: new Map(quotes.map((q) => [q.code, q.totalLots])),
+      prices: new Map(quotes.map((q) => [q.code, q.price])) };
 
     const payload = {
       updatedAt: new Date().toISOString(),
@@ -354,7 +423,7 @@ module.exports = async (req, res) => {
         "評分100分：流動性25（成交金額+20日均量）+波動25（今日振幅+20日平均振幅）+" +
         "量比25（今日量/20日均量依盤中進度推估）+趨勢位置15（OBV上升8、布林上緣7、布林下緣3）+市值價格10。" +
         "基準日為最近收盤日，盤中每30秒刷新（伺服器快取55秒）。",
-      disclaimer: "當沖推薦為資料排行，依量能/波動/流動性評分，非買賣建議、不保證獲利，當沖風險高請自行判斷。",
+      disclaimer: "當沖推薦為資料排行，依量能/波動/流動性評分，非買賣建議、不保證獲利，當沖風險高請自行判斷。方向判讀為五面向（價格位置/量能/趨勢/波動/資金流）交叉驗證：總分>=3偏多・買進方向、<=-3偏空・賣空方向、正負面向各>=2標訊號不一致不硬判；無VWAP/開盤價等因子時降權並註明。賣空（先賣後買）僅限可當沖賣出標的，需注意借券/融券與漲停限制。",
       ranked,
     };
     cachedPayload = payload;

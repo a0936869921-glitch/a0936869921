@@ -63,7 +63,7 @@ QUOTA_WARN_COOLDOWN = 30 * 60
 FUGLE_MAX_PER_RUN = 20  # 第三層備援上限（免費60次/分，保留給大單逐筆確認）
 EXCLUDED_PATH = os.path.join(BASE_DIR, "financial_excluded.json")
 # 整輪時間預算（秒，自本輪開始）：開盤每分鐘一輪，必須 <60 秒收尾
-BUDGET_OPENING = {"mis": 38, "yahoo": 46, "fugle": 50, "price": 56}
+BUDGET_OPENING = {"mis": 40, "yahoo": 48, "fugle": 52, "price": 57}
 BUDGET_NORMAL = {"mis": 50, "yahoo": 70, "fugle": 80, "price": 90}
 
 sys.path.insert(0, BASE_DIR)
@@ -112,12 +112,13 @@ def fetch_mis_batch(batch, attempts=2, timeout=7, deadline_mono=None):
 
 def fetch_mis(items, opening, deadline_mono):
     """回傳 (msgs, failed_batch_count, statuses, stats)。deadline 到先回已取得。"""
-    batches = [items[i:i + 80] for i in range(0, len(items), 80)]
+    batch_size = 150 if opening else 80
+    batches = [items[i:i + batch_size] for i in range(0, len(items), batch_size)]
     out, statuses, failed_batches = [], [], []
     # MIS 單批延遲開盤可達 8-15 秒且與批大小弱相關，並行是主要槓桿；
     # 開盤 8 路 + 單次嘗試（失敗批靠 deadline 內補打），避免重試占住 worker
-    workers = 8 if opening else 6
-    timeout = 9 if opening else 12
+    workers = 14 if opening else 6
+    timeout = 15 if opening else 12
     attempts = 1 if opening else 2
     pool = ThreadPoolExecutor(max_workers=workers)
     futures = {}
@@ -143,31 +144,39 @@ def fetch_mis(items, opening, deadline_mono):
                     fut.cancel()
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    # 失敗批次補打：只在時間還夠、批數不多、非限流時，避免拖住整輪
+    # 失敗批次補打：拆半（25檔）低並行重抓，預算內盡量補齊；限流不補打
     remain = deadline_mono - time.monotonic()
-    if failed_batches and remain > 8 and len(failed_batches) <= 8 \
+    if failed_batches and remain > 6 \
             and not any(s in (403, 429) for s in statuses):
-        time.sleep(0.5)
-        still = []
-        pool = ThreadPoolExecutor(max_workers=2)
-        futs = {pool.submit(fetch_mis_batch, b, 1, 6, deadline_mono): b
-                for b in failed_batches}
+        retry_items = [it for b in failed_batches for it in b]
+        # 熱門優先：items 本已依昨日量降冪，失敗子集維持原順序
+        order = {code: i for i, (_ex, code) in enumerate(items)}
+        retry_items.sort(key=lambda it: order.get(it[1], 99999))
+        sub = [retry_items[i:i + 75] for i in range(0, len(retry_items), 75)]
+        still_items = []
+        pool = ThreadPoolExecutor(max_workers=10)
+        futs = {}
+        for b in sub:
+            if deadline_mono - time.monotonic() < 3:
+                still_items.extend(b); continue
+            futs[pool.submit(fetch_mis_batch, b, 1, 12, deadline_mono)] = b
+            time.sleep(0.02 + random.uniform(0, 0.03))
         try:
             for fut in as_completed(futs, timeout=max(0.0, deadline_mono - time.monotonic())):
                 msgs, status = fut.result()
                 if msgs is None:
-                    still.append(futs[fut])
+                    still_items.extend(futs[fut])
                     if status:
                         statuses.append(status)
                 else:
                     out.extend(msgs)
         except TimeoutError:
-            still.extend(b for f, b in futs.items() if not f.done())
-            for f in futs:
-                f.cancel()
+            for f, b in futs.items():
+                if not f.done():
+                    still_items.extend(b); f.cancel()
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
-        failed_batches = still
+        failed_batches = [still_items] if still_items else []
     stats = {"batches": len(batches),
              "completed_batches": len(batches) - len(failed_batches),
              "deadline_hit": bool(failed_batches)
@@ -520,6 +529,37 @@ def detect(series, now_ts, source):
     }
 
 
+def direction_of(price, prev_close, open_price, high, low, interval_pct=None):
+    """方向判讀（透明計分，非買賣建議）：漲跌幅/相對開盤/振幅位置/爆量區間漲跌。
+    >=2 偏多・買進方向、<=-2 偏空・賣空方向、其餘中性觀察。"""
+    score, reasons = 0, []
+    if price and prev_close:
+        chg = (price - prev_close) / prev_close * 100
+        if chg >= 2: score += 2; reasons.append(f"漲幅{chg:.1f}%")
+        elif chg >= 0.5: score += 1; reasons.append(f"上漲{chg:.1f}%")
+        elif chg <= -2: score -= 2; reasons.append(f"跌幅{abs(chg):.1f}%")
+        elif chg <= -0.5: score -= 1; reasons.append(f"下跌{abs(chg):.1f}%")
+    if price and open_price:
+        rel = (price - open_price) / open_price * 100
+        if rel >= 0.5: score += 1; reasons.append("站上開盤價")
+        elif rel <= -0.5: score -= 1; reasons.append("跌破開盤價")
+    if price and high and low and high > low:
+        pos = (price - low) / (high - low)
+        if pos >= 0.7: score += 1; reasons.append("接近今日高點")
+        elif pos <= 0.3: score -= 1; reasons.append("接近今日低點")
+    if interval_pct is not None:
+        if interval_pct >= 0.3: score += 2; reasons.append("爆量同時價格上攻")
+        elif interval_pct <= -0.3: score -= 2; reasons.append("爆量同時價格下殺")
+    if score >= 2:
+        label, key = "偏多・買進方向", "long"
+    elif score <= -2:
+        label, key = "偏空・賣空方向", "short"
+    else:
+        label, key = "中性觀察", "neutral"
+    return {"direction": key, "direction_label": label,
+            "direction_score": score, "direction_reasons": reasons}
+
+
 def score_of(d):
     """綜合分數：倍數強度 x 量能規模（log），供排行。"""
     strength = max((d["ratio_1m"] or 0) / RATIO_1M, (d["ratio_5m"] or 0) / RATIO_5M)
@@ -564,6 +604,9 @@ def self_test():
     codes, meta = load_excluded("2026-12-15", allow_refresh=False)
     assert {"2834", "6005", "5864", "2889", "2881"} <= codes, meta
     assert "2330" not in codes
+    assert direction_of(105, 100, 101, 106, 100, 0.5)["direction"] == "long"
+    assert direction_of(95, 100, 99, 100, 94, -0.5)["direction"] == "short"
+    assert direction_of(100.2, 100, 100.1, 101, 99, 0.0)["direction"] == "neutral"
     print("self-test OK", json.dumps(d, ensure_ascii=False),
           "excluded", meta["count"])
     return 0
@@ -634,8 +677,8 @@ def main(argv=None):
     if fallback_candidates:
         yahoo_quotes, fb_stats = fetch_yahoo_many(
             [(c, stocks[c]["market"]) for c in fallback_candidates],
-            max_requests=40 if opening else YAHOO_MAX_REQUESTS,
-            max_workers=4, timeout=4 if opening else 6,
+            max_requests=80 if opening else YAHOO_MAX_REQUESTS,
+            max_workers=6 if opening else 4, timeout=3 if opening else 6,
             deadline_mono=start_mono + budget["yahoo"])
 
     # 第三層備援 Fugle：Yahoo 仍缺、昨日量達門檻者，依昨日量優先補子集
@@ -661,6 +704,7 @@ def main(argv=None):
             except (TypeError, ValueError):
                 continue
             source, name = "mis", m.get("n") or info["name"]
+            open_price, high, low = _to_price(m.get("o")), _to_price(m.get("h")), _to_price(m.get("l"))
             price_raw = m.get("z") or (m.get("trade") or {}).get("z")
             try:
                 price = float(price_raw)
@@ -668,9 +712,11 @@ def main(argv=None):
                 price = None
         elif yq:
             lots, source, name, price = yq["total_lots"], "yahoo", info["name"], yq["price"]
+            open_price = high = low = None
         elif fq:
             lots, source = fq["total_lots"], "fugle"
             name, price = fq.get("name") or info["name"], fq["price"]
+            open_price = high = low = None
         else:
             continue
         checked += 1
@@ -691,7 +737,14 @@ def main(argv=None):
             prev_close = _to_price(info.get("prev_close"))
         change_pct = (round((price - prev_close) / prev_close * 100, 2)
                       if price and prev_close else None)
+        interval_pct = None
+        past = [p for p in series_all[code]
+                if p[3] == source and p[2] and now_ts - 330 <= p[0] <= now_ts - 40]
+        if past and price:
+            interval_pct = round((price - past[0][2]) / past[0][2] * 100, 2)
         hits.append({
+            **direction_of(price, prev_close, open_price, high, low, interval_pct),
+            "interval_pct": interval_pct,
             "code": code, "name": name, "market": info["market"],
             "price": price, "change_pct": change_pct, "prev_close": prev_close,
             "price_source": source if price else None,

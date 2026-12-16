@@ -136,6 +136,11 @@
   .dt-score { margin-left: auto; font-weight: 800; }
   .dt-meta { display: block; margin-top: 3px; line-height: 1.55; overflow-wrap: anywhere; }
   .dt-reasons { display: block; margin-top: 2px; color: #888; font-size: .9rem; }
+  .dir-badge { border-radius: 6px; padding: 2px 8px; font-size: .85rem; font-weight: 800; color: #fff; }
+  .dir-long { background: #d32f2f; } .dir-short { background: #2e7d32; } .dir-neutral { background: #757575; }
+  .dt-factors { display: block; margin-top: 2px; color: #aaa; font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
+  .sort-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+  .sort-row select { font: inherit; font-size: 16px; min-height: 44px; border-radius: 8px; padding: 6px 10px; }
   .dt-toolbar { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
   #dt-refresh { font: inherit; font-size: 16px; font-weight: 700; min-height: 48px;
             padding: 10px 22px; border-radius: 10px; border: 1px solid #e65100;
@@ -599,6 +604,7 @@
 
 <section id="panel-indicators" hidden>
   <div class="ind-date-row"><label for="ind-date-select">名單日期</label><select class="ind-date-select" id="ind-date-select" aria-label="選擇名單日期"><option value="">最新名單</option></select><span>歷史名單保留 30 天，可隨時查察</span></div>
+  <div class="sort-row"><label for="ind-sort">排序</label><select id="ind-sort" aria-label="名單排序"></select></div>
   <div class="summary" id="ind-summary">載入中…</div>
   <div class="wrap" id="ind-wrap">
   <table>
@@ -632,6 +638,9 @@
     <button type="button" data-dmi="near_golden">即將黃金交叉</button>
     <button type="button" data-dmi="near_death">即將死亡交叉</button>
   </div>
+  <div class="sort-row"><label for="dmi-sort">排序</label><select id="dmi-sort" aria-label="DMI排序">
+    <option value="default">預設（ADX/推估天數）</option><option value="adx">ADX 強到弱</option>
+    <option value="gap">+DI/-DI 差距大到小</option><option value="volratio">量比高到低</option></select></div>
   <div id="dmi-list"></div>
   <div class="notes" id="dmi-notes"></div>
 </section>
@@ -786,6 +795,7 @@ function dtRow(q, extraMeta) {
     `<span class="dt-head"><span class="dt-rank">${q.rank}</span>` +
     `<span class="dt-name">${esc(q.code)} ${esc(q.name)}</span>` +
     (q.source === "yahoo" ? '<span class="badge obv">備援</span>' : "") +
+    (q.directionLabel ? `<span class="dir-badge dir-${esc(q.direction || "neutral")}">${esc(q.directionLabel)}</span>` : "") +
     (q.score !== undefined ? `<span class="dt-score">評分 ${fmt(q.score)}</span>` : "") +
     `</span>` +
     `<span class="dt-meta">${fmt(q.price)} 元 <span class="${cls}">${sign}${fmt(q.changePct)}%</span>` +
@@ -794,7 +804,10 @@ function dtRow(q, extraMeta) {
     `｜成交 ${fmt(q.amountYi)} 億元｜市值 ${fmt(Math.round(q.marketCapYi))} 億元</span>` +
     `<span class="dt-reasons">理由：${(q.reasons || []).map(esc).join("、") || "綜合排行"}` +
     (q.scoreParts ? `（流動性 ${fmt(q.scoreParts.liquidity)}／波動 ${fmt(q.scoreParts.volatility)}／量比 ${fmt(q.scoreParts.volumeRatio)}／趨勢 ${fmt(q.scoreParts.trend)}／市值價格 ${fmt(q.scoreParts.capPrice)}）` : "") +
-    `</span></button>`;
+    `</span>` +
+    (q.directionFactors ? `<span class="dt-factors">綜合判讀：${esc(q.directionSummary || "")}｜` +
+      q.directionFactors.map((f) => `${esc(f.name)}${f.score > 0 ? "+" : ""}${f.score}（${esc(f.note)}）`).join("｜") + `</span>` : "") +
+    `</button>`;
 }
 async function loadDaytrade(force) {
   if (dtLoading) return;
@@ -891,7 +904,18 @@ async function loadDmi() {
     }
     if (!liveData) { try { await loadLive(false); } catch (_) {} }
     const scrollState = captureScroll();
-    const rows = dmiData[dmiSubtab] || [];
+    let rows = [...(dmiData[dmiSubtab] || [])];
+    const dmiSort = (document.getElementById("dmi-sort") || {}).value || "default";
+    const volRatioOf = (q) => {
+      const live = liveByCode.get(q.code);
+      return live && live.available && q.avg_volume_lots_20d
+        ? live.totalLots / q.avg_volume_lots_20d : null;
+    };
+    if (dmiSort === "adx") rows.sort((a, b) => b.adx - a.adx);
+    else if (dmiSort === "gap") rows.sort((a, b) =>
+      Math.abs(b.plus_di - b.minus_di) - Math.abs(a.plus_di - a.minus_di));
+    else if (dmiSort === "volratio") rows.sort((a, b) =>
+      (volRatioOf(b) ?? -1) - (volRatioOf(a) ?? -1));
     const near = dmiSubtab.startsWith("near_");
     document.querySelectorAll("#dmi-subtabs button").forEach((b) => {
       const k = b.dataset.dmi;
@@ -913,9 +937,13 @@ async function loadDmi() {
           const priceTxt = hasLive
             ? `即時 ${fmt(live.price)} 元 <span class="${cls}">${sign}${fmt(pct)}%</span>${live.source === "yahoo" ? '<span class="badge obv">備援</span>' : ""}｜${esc(dmiData.as_of)} 收盤 ${fmt(q.close)} 元`
             : `收盤 ${fmt(q.close)} 元 <span class="${cls}">${sign}${fmt(pct)}%</span>`;
-          const detail = near
-            ? `｜差距 ${fmt(q.gap)}｜推估約 ${fmt(q.est_days)} 日內交叉`
-            : `｜交叉日 ${esc(q.cross_date)}${q.days_ago ? `（${q.days_ago} 天前）` : "（當日）"}`;
+          const gap = Math.round(Math.abs(q.plus_di - q.minus_di) * 100) / 100;
+          const adxGrade = q.adx >= 25 ? "強（≥25）" : q.adx >= 20 ? "形成（20-25）" : "弱（<20）";
+          const vr = volRatioOf(q);
+          const detail = (near
+            ? `｜差距 ${fmt(gap)}｜推估約 ${fmt(q.est_days)} 日內交叉`
+            : `｜差距 ${fmt(gap)}｜交叉 ${q.days_ago ? q.days_ago + " 天前" : "當日"}（${esc(q.cross_date)}）`) +
+            `｜ADX強度 ${adxGrade}｜量比 ${vr === null ? "—" : fmt(Math.round(vr * 100) / 100) + " 倍"}`;
           return `<button type="button" class="dt-item" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">` +
             `<span class="dt-head"><span class="dt-name">${esc(q.code)} ${esc(q.name)}</span>` +
             `<span class="dt-score">${near ? `約 ${fmt(q.est_days)} 日` : `ADX6 ${fmt(q.adx)}`}</span></span>` +
@@ -932,7 +960,8 @@ async function loadDmi() {
       `<p>${esc(d.golden_cross || "")}</p><p>${esc(d.death_cross || "")}</p>` +
       `<p>${esc(d.near_golden_cross || "")}</p><p>${esc(d.near_death_cross || "")}</p>` +
       `<p>點任一檔看技術圖（線圖3會顯示 DMI）與說明分析，返回會回到 DMI 原子選項原位置。名單為收盤判定、非盤中即時重算；即時價為盤中行情（自動刷新）。每個交易日收盤後更新，歷史保留 30 天。</p>` +
-      `<p>ADX6 只看趨勢強弱、不看方向：ADX≥25 趨勢強、20-25 趨勢形成、&lt;20 趨勢弱；盤整時 +DI/-DI 交叉容易是假訊號，即將交叉只是依近 5 日趨勢推估、可能不發生。非買賣建議、不保證獲利。</p>`;
+      `<p>ADX6 只看趨勢強弱、不看方向：ADX≥25 趨勢強、20-25 趨勢形成、&lt;20 趨勢弱；盤整時 +DI/-DI 交叉容易是假訊號，即將交叉只是依近 5 日趨勢推估、可能不發生。量比=今日累積量/20日均量（盤中未依進度調整，越早越低）。非買賣建議、不保證獲利。</p>` +
+      `<p>回測參考（樣本很小、僅供理解限制）：2026-12-14 DMI 名單隔日（12/15 大盤跌 2.5%）平均漲跌 黃金交叉 -0.87%（60檔）、死亡交叉 -1.16%（100檔）、即將黃金 -1.23%（42檔）；12月整體偏弱，單日樣本不能推論勝率。</p>`;
     restoreScroll(scrollState);
   } catch (e) {
     summary.innerHTML = `<span class="error">DMI 名單載入失敗：${esc(e.message)}</span>`;
@@ -961,6 +990,7 @@ document.getElementById("trend-refresh").addEventListener("click", async () => {
     trendRefreshing = false; btn.disabled = false; btn.textContent = "更新（最新資訊）";
   }
 });
+document.getElementById("dmi-sort").addEventListener("change", () => loadDmi());
 document.getElementById("dmi-subtabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-dmi]");
   if (!btn) return;
@@ -1013,6 +1043,41 @@ function obvLiveCells(r) {
   const cls = q.obvDirection > 0 ? "up" : q.obvDirection < 0 ? "down" : "";
   return `<td>${fmt(q.totalLots)}</td><td class="${cls}">${dir}（${fmt(q.obvEstimateLots)} 張）</td>`;
 }
+function obvLotsCell(r) {
+  if (indHistoryDate) return "<td>—</td>";
+  const q = liveByCode.get(r.code);
+  return q && q.available ? `<td>${fmt(q.totalLots)}</td>` : "<td>—</td>";
+}
+function obvDirCell(r) {
+  if (indHistoryDate) return "<td>—（歷史名單）</td>";
+  const q = liveByCode.get(r.code);
+  if (!q || !q.available) return "<td>—</td>";
+  const dir = q.obvDirection > 0 ? "▲ 往上" : q.obvDirection < 0 ? "▼ 往下" : "— 持平";
+  const cls = q.obvDirection > 0 ? "up" : q.obvDirection < 0 ? "down" : "";
+  return `<td class="${cls}">${dir}（${fmt(q.obvEstimateLots)} 張）</td>`;
+}
+let indCurrentData = null;
+function streakTxt(r, key) {
+  const n = indCurrentData ? streakOf(r.code, key, indCurrentData) : null;
+  return n === null ? "—" : n + " 天";
+}
+function bollKey() { return currentTab === "upper" ? "bollinger_upper" : "bollinger_lower"; }
+function bollDistTxt(r) {
+  // 距緣距離%：下緣看 (收盤-下軌)/收盤，上緣看 (上軌-收盤)/收盤；負=已突破
+  if (!r.close) return "—";
+  const d = currentTab === "upper"
+    ? (r.upper - r.close) / r.close * 100
+    : (r.close - r.lower) / r.close * 100;
+  return fmt(Math.round(d * 100) / 100) + "%";
+}
+function bollWidthTxt(r) {
+  // 帶寬=(上軌-下軌)/中軌；<10%擠壓、>30%擴張（經驗門檻，頁面註明）
+  const mid = (r.upper + r.lower) / 2;
+  if (!mid) return "—";
+  const w = (r.upper - r.lower) / mid * 100;
+  const tag = w < 10 ? "擠壓" : w > 30 ? "擴張" : "正常";
+  return fmt(Math.round(w * 10) / 10) + "% " + tag;
+}
 function bollingerLive(r) {
   if (indHistoryDate) return { pctB: null, status: "歷史名單", touch: false };
   const q = liveByCode.get(r.code);
@@ -1026,16 +1091,62 @@ function bollingerLive(r) {
   return { pctB, status, touch };
 }
 
+/* 連續在榜/碰緣天數：用歷史名單（保留30天）由最新往回數，含當日 */
+let indStreakCache = null;
+async function loadIndStreaks() {
+  if (indStreakCache) return indStreakCache;
+  try {
+    const idx = await fetch("/indicators_history/index.json", { cache: "no-store" })
+      .then((r) => r.ok ? r.json() : { dates: [] }).catch(() => ({ dates: [] }));
+    const dates = [...(idx.dates || [])].sort();
+    const files = await Promise.all(dates.map((d) =>
+      fetch("/indicators_history/" + d + ".json", { cache: "no-store" })
+        .then((r) => r.ok ? r.json() : null).catch(() => null)));
+    indStreakCache = { dates, files: files.filter(Boolean) };
+  } catch (_) { indStreakCache = { dates: [], files: [] }; }
+  return indStreakCache;
+}
+function streakOf(code, key, currentData) {
+  // currentData 為目前檢視名單（含其 as_of）；往回接歷史名單連續出現天數
+  if (!indStreakCache) return null;
+  let n = 1;
+  const hist = indStreakCache.files
+    .filter((f) => f.as_of < currentData.as_of)
+    .sort((a, b) => b.as_of.localeCompare(a.as_of));
+  for (const f of hist) {
+    if ((f[key] || []).some((r) => r.code === code)) n++;
+    else break;
+  }
+  return n;
+}
+function volRatioCell(r) {
+  if (indHistoryDate) return "<td>—</td>";
+  const q = liveByCode.get(r.code);
+  if (!q || !q.available || !r.avg_volume_lots_20d) return "<td>—</td>";
+  return `<td>${fmt(Math.round(q.totalLots / r.avg_volume_lots_20d * 100) / 100)} 倍</td>`;
+}
+function volRatioVal(r) {
+  const q = liveByCode.get(r.code);
+  return q && q.available && r.avg_volume_lots_20d
+    ? q.totalLots / r.avg_volume_lots_20d : -1;
+}
+let indSort = "default";
+const IND_SORTS = {
+  obv: [["default", "預設"], ["volratio", "量比高到低"], ["streak", "連續在榜久到短"], ["strength", "OBV強度高到低"]],
+  lower: [["default", "預設"], ["pctb", "%B 低到高（最貼下緣）"], ["volratio", "量比高到低"], ["dist", "距下緣近到遠"]],
+  upper: [["default", "預設"], ["pctb", "%B 高到低（最貼上緣）"], ["volratio", "量比高到低"], ["dist", "距上緣近到遠"]],
+};
+
 const VIEWS = {
   obv: {
     title: "OBV 上升",
     key: "obv_uptrend",
-    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "今日累積量（張）", "今日量能方向（OBV 估算）", "OBV 強度", "20 日漲幅", "20 日均量（張）"],
+    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "今日累積量（張）", "量比", "連續在榜", "今日量能方向（OBV 估算）", "OBV 強度", "20 日漲幅", "20 日均量（張）"],
     row: (r) => {
       const cls = r.price_pct_20d > 0 ? "up" : r.price_pct_20d < 0 ? "down" : "";
       const sign = r.price_pct_20d > 0 ? "+" : "";
       return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}</td><td>${marketName(r.market)}</td>
-        <td>${fmt(r.close)}</td>${livePriceCell(r)}${obvLiveCells(r)}<td>${fmt(r.obv_strength)}</td>
+        <td>${fmt(r.close)}</td>${livePriceCell(r)}${obvLotsCell(r)}${volRatioCell(r)}<td>${streakTxt(r, "obv_uptrend")}</td>${obvDirCell(r)}<td>${fmt(r.obv_strength)}</td>
         <td class="${cls}">${sign}${fmt(r.price_pct_20d)}%</td>
         <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`;
     },
@@ -1043,10 +1154,11 @@ const VIEWS = {
   lower: {
     title: "布林下緣",
     key: "bollinger_lower",
-    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "下軌", "上軌", "20 日均量（張）"],
+    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "距緣距離", "帶寬", "連續碰緣", "量比", "下軌", "上軌", "20 日均量（張）"],
     row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
       <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
       <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
+      <td>${bollDistTxt(r)}</td><td>${bollWidthTxt(r)}</td><td>${streakTxt(r, bollKey())}</td>${volRatioCell(r)}
       <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
       <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`; },
     rowClass: (r) => bollingerLive(r).touch ? "touch" : "",
@@ -1054,10 +1166,11 @@ const VIEWS = {
   upper: {
     title: "布林上緣",
     key: "bollinger_upper",
-    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "下軌", "上軌", "20 日均量（張）"],
+    head: ["代號／名稱", "市場", "__ASOF__ 收盤", "即時價", "即時漲跌幅", "即時 %B", "即時狀態", "__ASOF__ %B", "距緣距離", "帶寬", "連續碰緣", "量比", "下軌", "上軌", "20 日均量（張）"],
     row: (r) => { const lv = bollingerLive(r); return `<td>${esc(r.code)} ${esc(r.name)}${sourceBadge(r)}${r.obv_uptrend ? '<span class="badge obv">OBV 上升</span>' : ""}${lv.touch ? '<span class="badge">即時觸及</span>' : ""}</td>
       <td>${marketName(r.market)}</td><td>${fmt(r.close)}</td>${livePriceCell(r)}
       <td>${fmt(lv.pctB)}</td><td>${lv.status}</td><td>${fmt(r.pct_b)}</td>
+      <td>${bollDistTxt(r)}</td><td>${bollWidthTxt(r)}</td><td>${streakTxt(r, bollKey())}</td>${volRatioCell(r)}
       <td>${fmt(r.lower)}</td><td>${fmt(r.upper)}</td>
       <td>${fmt(Math.round(r.avg_volume_lots_20d))}</td>`; },
     rowClass: (r) => bollingerLive(r).touch ? "touch" : "",
@@ -1093,6 +1206,10 @@ async function loadIndDateOptions() {
     sel.value = indHistoryDate;
   } catch (_) { /* 日期選單載入失敗不擋列表 */ }
 }
+document.getElementById("ind-sort").addEventListener("change", (e) => {
+  indSort = e.target.value;
+  renderIndicators(false);
+});
 document.getElementById("ind-date-select").addEventListener("change", (e) => {
   indHistoryDate = e.target.value;
   renderIndicators(false);
@@ -1163,14 +1280,35 @@ async function renderIndicators(forceLive) {
   const summary = document.getElementById("ind-summary");
   try {
     const data = await loadIndicators();
+    indCurrentData = data;
+    await loadIndStreaks();
     indAdded = new Set(((data.added || {})[view.key]) || []);
     let liveError = "";
     if (!indHistoryDate) { try { await loadLive(forceLive); } catch (e) { liveError = e.message; } }
     const q = document.getElementById("search").value.trim().toLowerCase();
     const all = data[view.key] || [];
-    const rows = q
+    let rows = q
       ? all.filter((r) => r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
-      : all;
+      : [...all];
+    const sortSel = document.getElementById("ind-sort");
+    const sortOpts = IND_SORTS[currentTab] || IND_SORTS.obv;
+    if (sortSel && sortSel.dataset.tab !== currentTab) {
+      sortSel.innerHTML = sortOpts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+      sortSel.dataset.tab = currentTab;
+      sortSel.value = sortOpts.some(([v]) => v === indSort) ? indSort : "default";
+      indSort = sortSel.value;
+    }
+    if (indSort === "volratio") rows.sort((a, b) => volRatioVal(b) - volRatioVal(a));
+    else if (indSort === "streak") rows.sort((a, b) =>
+      (streakOf(b.code, view.key, data) || 0) - (streakOf(a.code, view.key, data) || 0));
+    else if (indSort === "strength") rows.sort((a, b) => (b.obv_strength || 0) - (a.obv_strength || 0));
+    else if (indSort === "pctb") rows.sort((a, b) =>
+      currentTab === "upper" ? (b.pct_b ?? -9) - (a.pct_b ?? -9) : (a.pct_b ?? 9) - (b.pct_b ?? 9));
+    else if (indSort === "dist") rows.sort((a, b) => {
+      const dist = (r) => !r.close ? 9e9 : currentTab === "upper"
+        ? Math.abs(r.upper - r.close) / r.close : Math.abs(r.close - r.lower) / r.close;
+      return dist(a) - dist(b);
+    });
     const liveNote = liveError
       ? `｜即時資料載入失敗：${liveError}`
       : liveData
@@ -1210,6 +1348,8 @@ async function renderIndicators(forceLive) {
       `<p>布林上軌／下軌沿用 ${esc(data.as_of)} 收盤算好的固定軌道，即時 %B = (即時價 - 下軌) / (上軌 - 下軌)，即時價格觸及或突破軌道時該列會高亮。</p>` +
       `<p>證交所 MIS 抓不到的股票會用 Yahoo Finance 備援補價格與累積量（標示「備援」）；Yahoo 沒有最新一筆張數，總量口徑與證交所略有差異。</p>` +
       `<p>今日量能方向是盤中 OBV 估算：sign(即時價 - 昨收) x 今日累積成交量；開盤初期量小、參考性低，正式 OBV 以收盤為準。</p>` +
+      `<p>量比=今日累積量/20日均量（盤中未依進度調整）；帶寬=(上軌-下軌)/中軌，&lt;10%擠壓（波動收斂、之後可能放大）、&gt;30%擴張（波動已大）；距緣距離為收盤離上/下緣的%，連續碰緣/在榜天數用歷史名單往回數（含當日，最多30天）。</p>` +
+      `<p>回測參考（2026-12-01至12-15共11個交易日、官方收盤）：名單隔日平均漲跌 OBV -0.95%（1,972檔次、上漲36.6%）、布林上 +0.05%（399檔次、45.1%）、布林下 -1.35%（245檔次、28.2%）。12月整體偏弱、樣本期間短，這不是勝率保證，判讀要配合大盤與個股量價。</p>` +
       `<p>指標為落後指標，觸及布林下緣不代表買點、觸及上緣不代表賣點。非投資建議。</p>`;
     restoreScroll(scrollState);
   } catch (e) {
@@ -1366,6 +1506,7 @@ async function loadLookup(code, fresh) {
     if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
     if (lookupCode !== code) return false;
     quoteData = d;
+    stockLocalCache.set(code, { quote: d });
     const q = d.quote || {};
     document.getElementById("lookup-summary").textContent =
       `${q.code || code} ${q.name || ""}｜${d.marketStatus || ""}｜${q.date || ""} ${q.time || ""}｜每 30 秒自動更新`;
@@ -1389,20 +1530,61 @@ function showStockError(code, e) {
   const btn = document.getElementById("stock-retry");
   if (btn) btn.addEventListener("click", () => startLookup(code, code, false));
 }
+/* 個股本機快取：重複點開先顯示上次資料（標時間）再背景更新 */
+const stockLocalCache = {
+  get(code) {
+    try {
+      const raw = sessionStorage.getItem("stock-cache-" + code);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  },
+  set(code, patch) {
+    try {
+      const cur = this.get(code) || {};
+      sessionStorage.setItem("stock-cache-" + code,
+        JSON.stringify({ ...cur, ...patch, at: Date.now() }));
+    } catch (_) {}
+  },
+};
+let pendingStockName = "";
 function startLookup(code, label, scrollToTech) {
   if (lookupCode !== code) { quoteData = null; techData = null; kCache = {}; kCandles = []; kMeta = null; kCross = null; kEnd = null; }
   lookupCode = code;
+  pendingStockName = String(label || "").replace(code, "").trim();
   pendingTechScroll = !!scrollToTech;
   hideSuggestions();
   document.getElementById("lookup-summary").textContent = `查詢 ${label || code} 中…`;
-  document.getElementById("lookup-result").innerHTML =
-    `<div class="tech-card" style="min-height:200px"><div class="tech-title">個股資訊</div><div class="tech-meta">載入 ${esc(label || code)} 報價與K線中…</div></div>`;
   document.getElementById("lookup-dmi-note").innerHTML = pendingDmiNote || "";
+  /* 本機快取先上畫面（標快取時間），背景平行更新報價/K線/判讀，不白屏 */
+  const cached = stockLocalCache.get(code);
+  if (cached && cached.quote) quoteData = cached.quote;
+  if (cached && cached.kline) { kCache[code + ":d"] = cached.kline; }
+  if (typeof renderStockInfo === "function") {
+    try { renderStockInfo(); } catch (_) {}
+  }
+  if (cached && cached.at) {
+    document.getElementById("lookup-summary").textContent =
+      `${label || code}｜顯示本機快取 ${new Date(cached.at).toLocaleTimeString("zh-TW", { hour12: false })}，背景更新中…`;
+  }
   loadLookup(code).catch(() => {});
-  loadTechnical(code); /* 同步先顯示技術分析載入狀態 */
-  /* 點下去就平滑定位到技術分析區，不用自己往下滑找 */
+  if (typeof loadKline === "function") loadKline(code, kPeriod, false).catch(() => {});
+  loadTechnical(code);
   if (scrollToTech) scrollToTechnical();
 }
+/* 預抓：手指碰到個股列就先抓報價+日K，點開時多半已就緒 */
+const prefetchedAt = {};
+document.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest && e.target.closest("[data-code]");
+  if (!el || !el.dataset.code) return;
+  const code = el.dataset.code;
+  if (!/^[0-9A-Za-z]{4,6}$/.test(code)) return;
+  if (Date.now() - (prefetchedAt[code] || 0) < 30000) return;
+  prefetchedAt[code] = Date.now();
+  fetch("/api/lookup?code=" + encodeURIComponent(code)).then((r) => r.json())
+    .then((d) => stockLocalCache.set(code, { quote: d })).catch(() => {});
+  fetch("/api/kline?code=" + encodeURIComponent(code) + "&period=d").then((r) => r.json())
+    .then((d) => { if (d && d.candles) stockLocalCache.set(code, { kline: d }); }).catch(() => {});
+}, { passive: true });
 function selectSuggestion(code, name) {
   stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY;
   lookupInput.value = `${code} ${name}`;
@@ -1964,11 +2146,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-15.19"></script>
+<script src="/kchart.js?v=2026-12-16.1"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-15.19";
+const APP_VERSION = "2026-12-16.1";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
