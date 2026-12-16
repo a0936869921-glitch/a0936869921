@@ -155,8 +155,10 @@
             touch-action: manipulation; }
   #trend-refresh:disabled { opacity: .55; cursor: default; }
   #trend-refresh-status { color: #888; font-size: .92rem; overflow-wrap: anywhere; }
-  #dmi-subtabs { display: grid; grid-template-columns: 1fr 1fr; overflow-x: visible; }
-  #dmi-subtabs button { min-height: 48px; padding: 9px 6px; white-space: normal; }
+  #dmi-subtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; overflow-x: visible; }
+  /* 四顆橢圓等寬等高、文字一行（檔數同行不換行），390/320px 都一致 */
+  #dmi-subtabs button { height: 52px; min-height: 52px; padding: 6px 4px; white-space: nowrap;
+    font-size: clamp(13px, 4.1vw, 16px); letter-spacing: 0; overflow: hidden; }
   #dmi-subtabs button[data-dmi="golden"].active,
   #dmi-subtabs button[data-dmi="near_golden"].active { background: #ffd600; border-color: #ffd600; color: #000; }
   .dt-section-head { font-size: 1.05rem; font-weight: 800; margin: 14px 0 2px; }
@@ -1013,9 +1015,8 @@ document.getElementById("dmi-list").addEventListener("click", (e) => {
       `<div class="notes"><h3 style="margin:12px 0 6px">DMI 說明分析（${DMI_LABELS[dmiSubtab]}）</h3>` + head +
       `<p>目前（${esc(dmiData.as_of)} 收盤）+DI14 ${fmt(q.plus_di)}、-DI14 ${fmt(q.minus_di)}、ADX6 ${fmt(q.adx)}（${esc(q.strength)}）。` +
       `ADX6 只表示趨勢強弱、不表示方向；${q.adx >= 25 ? "ADX 偏高，趨勢力道較明確" : q.adx >= 20 ? "ADX 中等，趨勢正在形成" : "ADX 偏低，盤整中交叉容易是假訊號，要小心"}。</p>` +
-      `<p>上方技術圖線圖3已顯示 DMI（+DI14/-DI14/ADX6），可左右拖曳看線型。DMI 為落後指標，非買賣建議、不保證獲利。</p></div>`;
+      `<p>上方技術圖三格依你的齒輪設定顯示，想看 DMI 線可在齒輪把 DMI 加到任一格；可左右拖曳看線型。DMI 為落後指標，非買賣建議、不保證獲利。</p></div>`;
   }
-  if (typeof setForceDmi === "function") setForceDmi(true);
   openStockTechnical(btn.dataset.code, btn.dataset.name);
 });
 
@@ -1847,7 +1848,6 @@ function openStockTechnical(code, name, source) {
   stockSource = source || computeStockSource();
   if (currentTab !== "dmi") {
     pendingDmiNote = "";
-    if (typeof setForceDmi === "function") setForceDmi(false);
   }
   returnTab = currentTab;
   returnScrollY = window.scrollY;

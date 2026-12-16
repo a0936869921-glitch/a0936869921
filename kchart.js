@@ -195,13 +195,12 @@ function computeIndicator(id,params,flag,candles){
   }
 }
 let kComputed=null;
-let kForceDmi=false; /* 從 DMI 分頁點入時，線圖3強制顯示 DMI（不改使用者設定） */
-function setForceDmi(v){kForceDmi=!!v;}
+/* 三格完全依使用者齒輪設定，任何入口都不強制覆蓋（2026-12-16 使用者決定） */
 function computeAllIndicators(){
   if(!kCandles.length){kComputed=null;return;}
   kComputed=indSettings.panels.map((panel,pi)=>{
     const out={};
-    for(const item of panel.items)if(((item.on&&!(kForceDmi&&pi===2))||(kForceDmi&&pi===2&&item.id==="dmi"))&&item.id!=="kline"){
+    for(const item of panel.items)if(item.on&&item.id!=="kline"){
       out[item.id]=computeIndicator(item.id,item.params,item.flag,kCandles);
       out[item.id].id=item.id;out[item.id].group=IND_GROUP[item.id]||item.id;}
     return out;});
@@ -219,8 +218,7 @@ function kValText(panelIdx,idx){
   if(!kComputed)return"";
   const panel=indSettings.panels[panelIdx],parts=[];
   for(const item of panel.items){
-    if(kForceDmi&&panelIdx===2&&item.id!=="dmi")continue;
-    if(!item.on&&!(kForceDmi&&panelIdx===2&&item.id==="dmi"))continue;
+    if(!item.on)continue;
     if(item.id==="kline")continue;
     const comp=kComputed[panelIdx][item.id];if(!comp)continue;
     const fv=v=>v===null||v===undefined?"—":comp.intValues?fmt(Math.round(v))+" "+(comp.unit||""):fmt(Math.round(v*100)/100);
@@ -264,7 +262,7 @@ function renderStockInfo(){
         </div>
         <div class="k-pos" id="k-pos">${sel?`選取 ${esc(sel.date)}（第 ${idx+1}／共 ${kCandles.length} 根）`:""}</div>`:"";
   const panelsHtml=[0,1,2].map(pi=>{
-    if(pi>0&&!indSettings.panels[pi].enabled&&!(kForceDmi&&pi===2))return"";
+    if(pi>0&&!indSettings.panels[pi].enabled)return"";
     return `<div class="k-panel"><div class="k-values" id="k-values-${pi}">${kCandles.length?kValText(pi,idx):""}</div>
       <canvas class="k-canvas ${pi===0?"k-main":"k-sub"}" id="k-canvas-${pi}"></canvas></div>${pi===0?stepHtml:""}`;
   }).join("");
@@ -422,21 +420,21 @@ function drawKCharts(){
   const{start,end}=kVisibleRange(),count=end-start;
   const selIdx=kSelIdx();
   for(let pi=0;pi<3;pi++){
-    if(pi>0&&!indSettings.panels[pi].enabled&&!(kForceDmi&&pi===2))continue;
+    if(pi>0&&!indSettings.panels[pi].enabled)continue;
     const canvas=document.getElementById("k-canvas-"+pi);
     if(!canvas)continue;
     const dpr=window.devicePixelRatio||1,W=canvas.clientWidth,H=canvas.clientHeight;
     if(!W||!H)continue;
     canvas.width=W*dpr;canvas.height=H*dpr;
     const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
-    const padT=6,padB=pi===2||(pi===1&&!indSettings.panels[2].enabled&&!kForceDmi)?18:6;
+    const padT=6,padB=pi===2||(pi===1&&!indSettings.panels[2].enabled)?18:6;
     const plotW=W-K_PAD_L-K_PAD_R,plotH=H-padT-padB;
     const x=i=>K_PAD_L+(i-start+0.5)*(plotW/count);
     const bw=Math.max(1,plotW/count*0.65);
     ctx.font="12px sans-serif";
     const panel=indSettings.panels[pi];
-    const showK=!(kForceDmi&&pi===2)&&panel.items.some(it=>it.id==="kline"&&it.on);
-    const comps=panel.items.filter(it=>((it.on&&!(kForceDmi&&pi===2))||(kForceDmi&&pi===2&&it.id==="dmi"))&&it.id!=="kline")
+    const showK=panel.items.some(it=>it.id==="kline"&&it.on);
+    const comps=panel.items.filter(it=>it.on&&it.id!=="kline")
       .map(it=>kComputed[pi][it.id]).filter(Boolean);
     /* 依量級分組，各組自己的量尺（雙軸）；同組共用（價格組、0-100組） */
     const groups=new Map();
