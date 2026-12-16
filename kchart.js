@@ -291,7 +291,7 @@ function renderStockInfo(){
   preserveScroll(()=>{
     result.innerHTML=`<div class="stock-info" id="stock-info-box">
       <div class="si-back-row">
-        <button type="button" class="si-back" id="si-back">‹ 返回原本位置</button>
+        <button type="button" class="si-back" id="si-back">‹ 返回原本位置</button>${typeof stockNavHtml==="function"?stockNavHtml():""}
       </div>
       <div class="si-top">
         <span class="si-name">${esc(name)}</span><span class="si-code">${esc(code)}</span><span class="si-market">${marketName(market)}</span>${(typeof stockSource!=="undefined"&&stockSource&&stockSource.label)?`<span class="si-source ${esc(stockSource.cls||"")}">${esc(stockSource.label)}</span>`:""}

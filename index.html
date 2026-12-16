@@ -251,7 +251,22 @@
   #lookup-result { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }
   .stock-info { background: #0d1420; color: #e8edf5; border-radius: 14px;
             padding: 14px 14px 26px; max-width: 720px; }
-  .si-back-row { margin-bottom: 10px; }
+  .si-back-row { margin-bottom: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .si-nav-btn { font: inherit; font-size: 22px; font-weight: 800; line-height: 1;
+            width: 48px; height: 44px; min-height: 44px; padding: 0;
+            border-radius: 999px; border: 1px solid #fff;
+            background: transparent; color: #fff; cursor: pointer; flex-shrink: 0;
+            display: inline-flex; align-items: center; justify-content: center; }
+  #si-prev { margin-left: auto; }
+  .si-nav-btn:active { background: rgba(255,255,255,.18); }
+  .si-nav-btn:disabled { opacity: .32; cursor: default; }
+  .si-nav-pos { color: #9fb0c3; font-size: .85rem; font-weight: 700; white-space: nowrap; }
+  @media (max-width: 380px) {
+    .si-back-row { gap: 6px; }
+    .si-back { font-size: 13px; padding: 8px; }
+    .si-nav-btn { width: 42px; }
+    .si-nav-pos { font-size: .78rem; }
+  }
   .si-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .si-source { display: inline-block; vertical-align: middle; padding: 2px 9px;
             border-radius: 999px; background: #37474f; color: #fff;
@@ -1202,24 +1217,26 @@ document.getElementById("dmi-subtabs").addEventListener("click", (e) => {
   dmiSubtab = btn.dataset.dmi;
   loadDmi();
 });
+function buildDmiNote(code) {
+  if (!dmiData) return "";
+  const q = (dmiData[dmiSubtab] || []).find((x) => x.code === code);
+  if (!q) return "";
+  const near = dmiSubtab.startsWith("near_");
+  const golden = dmiSubtab.includes("golden");
+  const head = near
+    ? `<p>${esc(q.code)} ${esc(q.name)}：尚未交叉，目前 +DI14 ${fmt(q.plus_di)} ${golden ? "仍低於" : "仍高於"} -DI14 ${fmt(q.minus_di)}，差距 ${fmt(q.gap)}。${esc(q.trend_note || "")}</p>` +
+      `<p>這是依近 5 日差值趨勢的直線推估，趨勢一變就可能延後或不交叉；${golden ? "若真的黃金交叉，代表多方力道轉強於空方" : "若真的死亡交叉，代表空方力道轉強於多方"}。</p>`
+    : `<p>${esc(q.code)} ${esc(q.name)}：${esc(q.cross_date)} ${golden ? "+DI14 由下往上穿越 -DI14" : "+DI14 由上往下穿越 -DI14"}` +
+      `，代表${golden ? "多方力道轉強、空方力道轉弱" : "空方力道轉強、多方力道轉弱"}。</p>`;
+  return `<div class="notes"><h3 style="margin:12px 0 6px">DMI 說明分析（${DMI_LABELS[dmiSubtab]}）</h3>` + head +
+    `<p>目前（${esc(dmiData.as_of)} 收盤）+DI14 ${fmt(q.plus_di)}、-DI14 ${fmt(q.minus_di)}、ADX6 ${fmt(q.adx)}（${esc(q.strength)}）。` +
+    `ADX6 只表示趨勢強弱、不表示方向；${q.adx >= 25 ? "ADX 偏高，趨勢力道較明確" : q.adx >= 20 ? "ADX 中等，趨勢正在形成" : "ADX 偏低，盤整中交叉容易是假訊號，要小心"}。</p>` +
+    `<p>上方技術圖三格依你的齒輪設定顯示，想看 DMI 線可在齒輪把 DMI 加到任一格；可左右拖曳看線型。DMI 為落後指標，非買賣建議、不保證獲利。</p></div>`;
+}
 document.getElementById("dmi-list").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-code]");
   if (!btn || !dmiData) return;
-  const q = (dmiData[dmiSubtab] || []).find((x) => x.code === btn.dataset.code);
-  if (q) {
-    const near = dmiSubtab.startsWith("near_");
-    const golden = dmiSubtab.includes("golden");
-    const head = near
-      ? `<p>${esc(q.code)} ${esc(q.name)}：尚未交叉，目前 +DI14 ${fmt(q.plus_di)} ${golden ? "仍低於" : "仍高於"} -DI14 ${fmt(q.minus_di)}，差距 ${fmt(q.gap)}。${esc(q.trend_note || "")}</p>` +
-        `<p>這是依近 5 日差值趨勢的直線推估，趨勢一變就可能延後或不交叉；${golden ? "若真的黃金交叉，代表多方力道轉強於空方" : "若真的死亡交叉，代表空方力道轉強於多方"}。</p>`
-      : `<p>${esc(q.code)} ${esc(q.name)}：${esc(q.cross_date)} ${golden ? "+DI14 由下往上穿越 -DI14" : "+DI14 由上往下穿越 -DI14"}` +
-        `，代表${golden ? "多方力道轉強、空方力道轉弱" : "空方力道轉強、多方力道轉弱"}。</p>`;
-    pendingDmiNote =
-      `<div class="notes"><h3 style="margin:12px 0 6px">DMI 說明分析（${DMI_LABELS[dmiSubtab]}）</h3>` + head +
-      `<p>目前（${esc(dmiData.as_of)} 收盤）+DI14 ${fmt(q.plus_di)}、-DI14 ${fmt(q.minus_di)}、ADX6 ${fmt(q.adx)}（${esc(q.strength)}）。` +
-      `ADX6 只表示趨勢強弱、不表示方向；${q.adx >= 25 ? "ADX 偏高，趨勢力道較明確" : q.adx >= 20 ? "ADX 中等，趨勢正在形成" : "ADX 偏低，盤整中交叉容易是假訊號，要小心"}。</p>` +
-      `<p>上方技術圖三格依你的齒輪設定顯示，想看 DMI 線可在齒輪把 DMI 加到任一格；可左右拖曳看線型。DMI 為落後指標，非買賣建議、不保證獲利。</p></div>`;
-  }
+  pendingDmiNote = buildDmiNote(btn.dataset.code);
   openStockTechnical(btn.dataset.code, btn.dataset.name);
 });
 
@@ -1600,6 +1617,9 @@ let pendingTechScroll = false;
 let quoteData = null;
 let returnTab = "list";
 let stockSource = { label: "查詢", cls: "" };
+/* 上一檔/下一檔：進入個股時擷取來源名單順序快照，跳轉不覆寫返回位置 */
+let stockNavList = [];
+let stockNavIndex = -1;
 let returnScrollY = 0;
 let returnHistoryDate = "";
 function scrollToTechnical() {
@@ -1842,7 +1862,7 @@ function showStockError(code, e) {
     <div class="tech-title">個股資訊</div>
     <p class="error">載入失敗：${esc(e && e.message ? e.message : String(e))}</p>
     <button type="button" id="stock-retry">重試</button>
-    <button type="button" class="si-back" id="si-back">‹ 返回原本位置</button></div>`;
+    <div class="si-back-row"><button type="button" class="si-back" id="si-back">‹ 返回原本位置</button>${stockNavHtml()}</div></div>`;
   const btn = document.getElementById("stock-retry");
   if (btn) btn.addEventListener("click", () => startLookup(code, code, false));
 }
@@ -1902,6 +1922,7 @@ document.addEventListener("pointerdown", (e) => {
     .then((d) => { if (d && d.candles) stockLocalCache.set(code, { kline: d }); }).catch(() => {});
 }, { passive: true });
 function selectSuggestion(code, name) {
+  setStockNav(navFromDom("#lookup-suggestions button[data-code]"), code);
   if (typeof setKChartEntryMode === "function") setKChartEntryMode(null);
   stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY;
   lookupInput.value = `${code} ${name}`;
@@ -1920,14 +1941,14 @@ async function submitLookup() {
     return;
   }
   const leading = raw.match(/^([0-9A-Za-z]{4,6})(\s|$)/);
-  if (leading) { if (typeof setKChartEntryMode === "function") setKChartEntryMode(null); stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw, true); return; }
+  if (leading) { if (typeof setKChartEntryMode === "function") setKChartEntryMode(null); setStockNav([], leading[1].toUpperCase()); stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw, true); return; }
   try { await loadStockIndex(); } catch (e) { /* 索引載入失敗時仍嘗試代號查詢 */ }
   const q = raw.replace(/\s+/g, "");
   const exact = (stockIndex || []).find((st) => st.name.replace(/\s+/g, "") === q);
   if (exact) { selectSuggestion(exact.code, exact.name); return; }
   const first = findSuggestions(raw)[0];
   if (first) { selectSuggestion(first.code, first.name); return; }
-  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { if (typeof setKChartEntryMode === "function") setKChartEntryMode(null); stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(raw.toUpperCase(), raw, true); return; }
+  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { if (typeof setKChartEntryMode === "function") setKChartEntryMode(null); setStockNav([], raw.toUpperCase()); stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(raw.toUpperCase(), raw, true); return; }
   summary.innerHTML = `<span class="error">找不到「${esc(raw)}」，請確認名稱或改輸入代號。</span>`;
   hideSuggestions();
 }
@@ -2082,8 +2103,66 @@ function computeStockSource() {
   if (currentTab === "alerts") return { label: "提醒", cls: "" };
   return { label: "查詢", cls: "" };
 }
+function stockNavHtml() {
+  const total = stockNavList.length;
+  const has = total > 1 && stockNavIndex >= 0;
+  const prevDis = !has || stockNavIndex <= 0;
+  const nextDis = !has || stockNavIndex >= total - 1;
+  const pos = has ? `${stockNavIndex + 1}／${total}` : "";
+  return `<button type="button" class="si-nav-btn" id="si-prev" aria-label="上一檔" title="上一檔" ${prevDis ? "disabled" : ""}>‹</button>` +
+    (pos ? `<span class="si-nav-pos">${pos}</span>` : "") +
+    `<button type="button" class="si-nav-btn" id="si-next" aria-label="下一檔" title="下一檔" ${nextDis ? "disabled" : ""}>›</button>`;
+}
+function setStockNav(list, code) {
+  const seen = new Set(); const out = [];
+  for (const x of list || []) {
+    if (!x || !x.code || seen.has(x.code)) continue;
+    seen.add(x.code); out.push({ code: x.code, name: x.name || "" });
+  }
+  stockNavList = out;
+  stockNavIndex = out.findIndex((x) => x.code === code);
+  if (stockNavIndex < 0) { stockNavList = []; stockNavIndex = -1; }
+}
+function navFromDom(selector) {
+  return [...document.querySelectorAll(selector)].map((el) => ({
+    code: el.dataset.code || el.dataset.idx, name: el.dataset.name || "" }));
+}
+function captureStockNav(code, source) {
+  const label = (source && source.label) || "";
+  if (currentTab === "large" && label === "期貨資訊") return setStockNav([{ code, name: "台指近全" }], code);
+  if (currentTab === "large" && document.querySelector(".idx-card[data-idx='" + code + "']"))
+    return setStockNav(navFromDom("#idx-row .idx-card[data-idx]"), code);
+  if (currentTab === "large") return setStockNav(navFromDom("#rows [data-code]"), code);
+  if (currentTab === "watch") return setStockNav(navFromDom("#watch-rows [data-code]"), code);
+  if (["obv", "lower", "upper"].includes(currentTab)) {
+    if (label.includes("移出")) {
+      const removed = navFromDom("#ind-removed .removed-item[data-code]");
+      if (removed.some((x) => x.code === code)) return setStockNav(removed, code);
+      return setStockNav(navFromDom("#ind-removed .dup-item[data-code]"), code);
+    }
+    return setStockNav(navFromDom("#ind-list-rows [data-code]"), code);
+  }
+  if (currentTab === "dmi") return setStockNav(navFromDom("#dmi-list [data-code]"), code);
+  if (currentTab === "daytrade")
+    return setStockNav(navFromDom((label.includes("爆量") ? "#dt-burst-list" : "#dt-list") + " .dt-item[data-code]"), code);
+  if (currentTab === "list") return setStockNav(listFiltered, code);
+  return setStockNav([], code);
+}
+function gotoStockNav(delta) {
+  const target = stockNavList[stockNavIndex + delta];
+  if (!target) return;
+  stockNavIndex += delta;
+  if (typeof setKChartEntryMode === "function")
+    setKChartEntryMode(returnTab === "obv" ? "obv" : null);
+  pendingDmiNote = returnTab === "dmi" ? buildDmiNote(target.code) : "";
+  lookupInput.value = target.name ? `${target.code} ${target.name}` : target.code;
+  lookupClear.hidden = false;
+  startLookup(target.code, lookupInput.value, true);
+  window.scrollTo(0, 0);
+}
 function openStockTechnical(code, name, source) {
   stockSource = source || computeStockSource();
+  captureStockNav(code, stockSource);
   /* 只有 OBV 名單入口第三格強制 OBV，其餘入口照齒輪設定（2026-12-17） */
   if (typeof setKChartEntryMode === "function")
     setKChartEntryMode(currentTab === "obv" ? "obv" : null);
@@ -2190,6 +2269,8 @@ document.getElementById("stock-list").addEventListener("click", (e) => {
 /* 返回：回到進入詳情前的分頁（含 OBV/布林/大單/自選/列表/查詢/提醒）、
    歷史日期選擇與捲動位置，不跳到查詢或列表、不捲到頂 */
 document.getElementById("lookup-result").addEventListener("click", (e) => {
+  if (e.target.closest("#si-prev")) { gotoStockNav(-1); return; }
+  if (e.target.closest("#si-next")) { gotoStockNav(1); return; }
   if (!e.target.closest("#si-back")) return;
   const validTabs = ["large", "watch", "obv", "lower", "upper", "daytrade", "dmi", "list", "lookup", "alerts"];
   const backTab = validTabs.includes(returnTab) ? returnTab : "list";
@@ -2472,11 +2553,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.4"></script>
+<script src="/kchart.js?v=2026-12-17.5"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.4";
+const APP_VERSION = "2026-12-17.5";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
