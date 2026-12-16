@@ -18,8 +18,8 @@ const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]);
 
 const CACHE_MS = 55000;
 const MIS_BATCH = 80;
-const MIS_CONCURRENCY = 6;
-const YAHOO_MAX = 40;
+const MIS_CONCURRENCY = 8;
+const YAHOO_MAX = 60;
 let cachedPayload = null;
 let cachedAt = 0;
 // 最新爆量標的：伺服器快取快照差分（前次累積量 vs 本次），標示實際間隔。
@@ -60,7 +60,7 @@ async function fetchMisBatch(items) {
   const url = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp" +
     `?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 30000);
+  const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
     const resp = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal,
@@ -91,9 +91,7 @@ async function fetchMisAll(items) {
       try {
         return await fetchMisBatch(chunk);
       } catch (e) {
-        if (e.status === 403 || e.status === 429) throw e; // 限流不重試、不硬打
-        await sleep(1000 + Math.random() * 500); // 502/逾時退避重試一次
-        return fetchMisBatch(chunk);
+        throw e; // 不重試：逾時批次直接降級（Yahoo補/缺漏標示），避免首屏等60秒
       }
     }));
     results.forEach((r) => {
@@ -112,7 +110,11 @@ async function fetchMisAll(items) {
 async function fetchYahoo(code, exchange) {
   const suffix = exchange === "otc" ? "TWO" : "TW";
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}.${suffix}?interval=1m&range=1d`;
-  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3000);
+  let resp;
+  try { resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal }); }
+  finally { clearTimeout(timer); }
   if (!resp.ok) throw new Error(`Yahoo HTTP ${resp.status}`);
   const data = await resp.json();
   const result = data && data.chart && data.chart.result && data.chart.result[0];
@@ -136,8 +138,8 @@ async function fillYahoo(missing) {
   const items = missing.slice(0, YAHOO_MAX);
   const filled = new Map();
   let failed = 0;
-  for (let i = 0; i < items.length; i += 4) {
-    const batch = items.slice(i, i + 4);
+  for (let i = 0; i < items.length; i += 20) {
+    const batch = items.slice(i, i + 20);
     const results = await Promise.allSettled(batch.map((it) => fetchYahoo(it.code, it.exchange)));
     results.forEach((r, j) => {
       if (r.status === "fulfilled" && r.value) filled.set(batch[j].code, r.value);
@@ -203,7 +205,7 @@ async function fetchIntraday(q) {
   const suffix = q.exchange === "otc" ? "TWO" : "TW";
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(q.code)}.${suffix}?interval=1m&range=1d`;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 6000);
+  const timer = setTimeout(() => ctrl.abort(), 3000);
   try {
     const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal });
     if (!resp.ok) return null;
@@ -307,9 +309,14 @@ async function fetchIntraday(q) {
 }
 
 async function attachIntraday(quotes) {
-  const targets = quotes.slice(0, 48);
-  for (let i = 0; i < targets.length; i += 6) {
-    await Promise.all(targets.slice(i, i + 6).map(async (q) => {
+  const targets = quotes.slice(0, 30);
+  const deadline = Date.now() + 4500; // 1分因子不阻塞首屏：逾時未回的降權標示
+  for (let i = 0; i < targets.length; i += 15) {
+    if (Date.now() > deadline) {
+      targets.slice(i).forEach((q) => { q.intradayMissing = true; q.intradayScore = 0; });
+      break;
+    }
+    await Promise.all(targets.slice(i, i + 15).map(async (q) => {
       const f = await fetchIntraday(q);
       if (!f) { q.intradayMissing = true; q.intradayScore = 0; return; }
       Object.assign(q, f);
@@ -436,18 +443,17 @@ function directionOf(q, intervalPct) {
            surgeWeakening: !!q.surgeWeakening };
 }
 
-module.exports = async (req, res) => {
-  try {
-    const force = req.query && (req.query.force === "1" || req.query.force === "true");
-    const cacheAge = Date.now() - cachedAt;
-    if (cachedPayload && cacheAge < (force ? FORCE_MIN_MS : CACHE_MS)) {
-      res.setHeader("Cache-Control", "no-store");
-      res.status(200).json(force
-        ? { ...cachedPayload, forceThrottled: true,
-            forceRetryAfterSec: Math.ceil((FORCE_MIN_MS - cacheAge) / 1000) }
-        : cachedPayload);
-      return;
-    }
+let refreshPromise = null;
+function refreshInBackground() {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = buildPayload()
+    .catch(() => null)
+    .finally(() => { refreshPromise = null; });
+  return refreshPromise;
+}
+
+async function buildPayload() {
+  {
     const list = pool();
     const { byCode, failedBatches, stopped } = await fetchMisAll(list);
     const missing = list.filter((i) => {
@@ -597,9 +603,47 @@ module.exports = async (req, res) => {
     };
     cachedPayload = payload;
     cachedAt = Date.now();
-    res.setHeader("Cache-Control", "s-maxage=55, stale-while-revalidate=60");
-    res.status(200).json(payload);
+    return payload;
+  }
+}
+
+// stale-while-revalidate：有快取就立刻回上一輪名單（標 stale 與年齡），
+// 背景重建；前端收到 stale 會 12 秒後再抓一次拿新名單。快取太舊(>3分鐘)
+// 或完全沒快取才同步等重建（已加時間預算，不再等60秒）。
+module.exports = async (req, res) => {
+  try {
+    const force = req.query && (req.query.force === "1" || req.query.force === "true");
+    const cacheAge = Date.now() - cachedAt;
+    if (cachedPayload && cacheAge < 180000) {
+      const needRefresh = cacheAge >= (force ? FORCE_MIN_MS : CACHE_MS);
+      if (needRefresh) refreshInBackground();
+      res.setHeader("Cache-Control", "public, s-maxage=25, stale-while-revalidate=600");
+      res.status(200).json({
+        ...cachedPayload,
+        stale: needRefresh,
+        cacheAgeSec: Math.round(cacheAge / 1000),
+        ...(force && !needRefresh ? { forceThrottled: true,
+          forceRetryAfterSec: Math.ceil((FORCE_MIN_MS - cacheAge) / 1000) } : {}),
+      });
+      return;
+    }
+    const payload = await refreshInBackground();
+    if (!payload && cachedPayload) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).json({ ...cachedPayload, stale: true,
+        cacheAgeSec: Math.round((Date.now() - cachedAt) / 1000) });
+      return;
+    }
+    if (!payload) throw new Error("daytrade build failed");
+    res.setHeader("Cache-Control", "public, s-maxage=25, stale-while-revalidate=600");
+    res.status(200).json({ ...payload, stale: false, cacheAgeSec: 0 });
   } catch (err) {
+    if (cachedPayload) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).json({ ...cachedPayload, stale: true,
+        cacheAgeSec: Math.round((Date.now() - cachedAt) / 1000) });
+      return;
+    }
     res.status(502).json({ error: String(err && err.message ? err.message : err) });
   }
 };

@@ -865,6 +865,43 @@ function dtRow(q, extraMeta) {
       q.directionFactors.map((f) => `${esc(f.name)}${f.score > 0 ? "+" : ""}${f.score}（${esc(f.note)}）`).join("｜") + `</span>` : "") +
     `</button>`;
 }
+function applyDaytrade(data, force) {
+  const btn = document.getElementById("dt-refresh");
+  const status = document.getElementById("dt-refresh-status");
+  const summary = document.getElementById("dt-summary");
+  const scrollState = captureScroll();
+  const upd = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
+  summary.textContent =
+    `單沖標的｜${data.marketStatus}｜更新 ${upd}` +
+    (data.stale ? `（上一輪名單，背景更新中）` : "") +
+    `｜基準日 ${data.baselineAsOf}｜候選池 ${data.poolCount} 檔、取得 ${data.checkedCount} 檔` +
+    (data.missingCount ? `、缺漏 ${data.missingCount} 檔` : "") +
+    (data.fallback && data.fallback.used ? `、Yahoo 備援 ${data.sourceCounts.yahoo} 檔` : "") +
+    `｜每 30 秒自動更新`;
+  document.getElementById("dt-burst-sub").textContent = data.burstCriteria || "";
+  dtData = data;
+  renderDaytradeLists();
+  document.getElementById("dt-notes").innerHTML =
+    `<p>${esc(data.criteria)}</p><p>${esc(data.disclaimer)}</p>` +
+    `<p>聊天單沖爆量回報只在開盤 09:00-09:15；09:15 後在此分頁按「更新」看最新標的。點任一檔看技術分析，返回會回到單沖分頁原位置。銀行/證券/金控/保險/期貨/票券等金融股已排除（官方產業別17金融保險業40檔，與單沖爆量同一口徑）。</p>`;
+  restoreScroll(scrollState);
+  if (force) {
+    dtCooldownUntil = Date.now() + 10000;
+    status.textContent = data.forceThrottled
+      ? `資料已是最新（${upd}），${data.forceRetryAfterSec || 10} 秒後可強制重抓`
+      : data.stale ? `先顯示上一輪名單（${upd}），背景抓最新中…`
+      : `已更新 ${upd}`;
+  } else {
+    status.textContent = data.stale
+      ? `上一輪名單 ${upd}，背景更新中…`
+      : `上次更新 ${upd}，點更新抓最新`;
+  }
+  try { localStorage.setItem("dtCacheV1", JSON.stringify(data)); } catch (e) {}
+  if (data.stale && !dtStaleTimer) {
+    dtStaleTimer = setTimeout(() => { dtStaleTimer = null; loadDaytrade(false); }, 12000);
+  }
+}
+let dtStaleTimer = null;
 async function loadDaytrade(force) {
   if (dtLoading) return;
   const btn = document.getElementById("dt-refresh");
@@ -873,6 +910,12 @@ async function loadDaytrade(force) {
   if (force && Date.now() < dtCooldownUntil) {
     status.textContent = `剛更新過，${Math.ceil((dtCooldownUntil - Date.now()) / 1000)} 秒後可再更新（防撞牆）`;
     return;
+  }
+  if (!dtData) {
+    try {
+      const cached = JSON.parse(localStorage.getItem("dtCacheV1") || "null");
+      if (cached && cached.ranked) applyDaytrade({ ...cached, stale: true }, false);
+    } catch (e) {}
   }
   dtLoading = true;
   btn.disabled = true;
@@ -883,29 +926,7 @@ async function loadDaytrade(force) {
       { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const data = await r.json();
-    const scrollState = captureScroll();
-    const upd = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
-    summary.textContent =
-      `單沖標的｜${data.marketStatus}｜更新 ${upd}` +
-      `｜基準日 ${data.baselineAsOf}｜候選池 ${data.poolCount} 檔、取得 ${data.checkedCount} 檔` +
-      (data.missingCount ? `、缺漏 ${data.missingCount} 檔` : "") +
-      (data.fallback && data.fallback.used ? `、Yahoo 備援 ${data.sourceCounts.yahoo} 檔` : "") +
-      `｜每 30 秒自動更新`;
-    document.getElementById("dt-burst-sub").textContent = data.burstCriteria || "";
-    dtData = data;
-    renderDaytradeLists();
-    document.getElementById("dt-notes").innerHTML =
-      `<p>${esc(data.criteria)}</p><p>${esc(data.disclaimer)}</p>` +
-      `<p>聊天單沖爆量回報只在開盤 09:00-09:15；09:15 後在此分頁按「更新」看最新標的。點任一檔看技術分析，返回會回到單沖分頁原位置。銀行/證券/金控/保險/期貨/票券等金融股已排除（官方產業別17金融保險業40檔，與單沖爆量同一口徑）。</p>`;
-    restoreScroll(scrollState);
-    if (force) {
-      dtCooldownUntil = Date.now() + 10000;
-      status.textContent = data.forceThrottled
-        ? `資料已是最新（${upd}），${data.forceRetryAfterSec || 10} 秒後可強制重抓`
-        : `已更新 ${upd}`;
-    } else {
-      status.textContent = `上次更新 ${upd}，點更新抓最新`;
-    }
+    applyDaytrade(data, force);
   } catch (e) {
     // 失敗保留舊資料，只在狀態列顯示原因
     status.innerHTML = `<span class="error">更新失敗：${esc(e.message)}，保留舊資料，稍後再按更新。</span>`;
@@ -2278,11 +2299,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-16.4"></script>
+<script src="/kchart.js?v=2026-12-16.5"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-16.4";
+const APP_VERSION = "2026-12-16.5";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
