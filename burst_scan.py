@@ -529,9 +529,11 @@ def detect(series, now_ts, source):
     }
 
 
-def direction_of(price, prev_close, open_price, high, low, interval_pct=None):
-    """方向判讀（透明計分，非買賣建議）：漲跌幅/相對開盤/振幅位置/爆量區間漲跌。
-    >=2 偏多・買進方向、<=-2 偏空・賣空方向、其餘中性觀察。"""
+def direction_of(price, prev_close, open_price, high, low, interval_pct=None,
+                 vwap=None, mom5_pct=None):
+    """方向判讀 v2（只用盤中因子，OBV/布林日線不計分，非買賣建議）：
+    取樣VWAP位置/5分動能/漲跌幅/相對開盤/振幅位置/爆量區間漲跌。
+    >=3 偏多・買進方向、<=-3 偏空・賣空方向、其餘中性觀察。"""
     score, reasons = 0, []
     if price and prev_close:
         chg = (price - prev_close) / prev_close * 100
@@ -550,9 +552,18 @@ def direction_of(price, prev_close, open_price, high, low, interval_pct=None):
     if interval_pct is not None:
         if interval_pct >= 0.3: score += 2; reasons.append("爆量同時價格上攻")
         elif interval_pct <= -0.3: score -= 2; reasons.append("爆量同時價格下殺")
-    if score >= 2:
+    if price and vwap:
+        dist = (price - vwap) / vwap * 100
+        if dist >= 0.3: score += 2; reasons.append(f"站上VWAP{dist:.1f}%")
+        elif dist > 0: score += 1; reasons.append("VWAP之上")
+        elif dist <= -0.3: score -= 2; reasons.append(f"跌破VWAP{abs(dist):.1f}%")
+        elif dist < 0: score -= 1; reasons.append("VWAP之下")
+    if mom5_pct is not None:
+        if mom5_pct >= 0.5: score += 1; reasons.append("5分動能向上")
+        elif mom5_pct <= -0.5: score -= 1; reasons.append("5分動能向下")
+    if score >= 3:
         label, key = "偏多・買進方向", "long"
-    elif score <= -2:
+    elif score <= -3:
         label, key = "偏空・賣空方向", "short"
     else:
         label, key = "中性觀察", "neutral"
@@ -604,8 +615,8 @@ def self_test():
     codes, meta = load_excluded("2026-12-15", allow_refresh=False)
     assert {"2834", "6005", "5864", "2889", "2881"} <= codes, meta
     assert "2330" not in codes
-    assert direction_of(105, 100, 101, 106, 100, 0.5)["direction"] == "long"
-    assert direction_of(95, 100, 99, 100, 94, -0.5)["direction"] == "short"
+    assert direction_of(105, 100, 101, 106, 100, 0.5, 102, 0.8)["direction"] == "long"
+    assert direction_of(95, 100, 99, 100, 94, -0.5, 98, -0.8)["direction"] == "short"
     assert direction_of(100.2, 100, 100.1, 101, 99, 0.0)["direction"] == "neutral"
     print("self-test OK", json.dumps(d, ensure_ascii=False),
           "excluded", meta["count"])
@@ -742,8 +753,23 @@ def main(argv=None):
                 if p[3] == source and p[2] and now_ts - 330 <= p[0] <= now_ts - 40]
         if past and price:
             interval_pct = round((price - past[0][2]) / past[0][2] * 100, 2)
+        # 取樣VWAP：同來源取樣點量差x價格加權（近似，標示於理由）
+        sample_vwap, mom5_pct = None, None
+        pts = [p for p in series_all[code] if p[3] == source and p[2]]
+        if len(pts) >= 3:
+            pv = vv = 0.0
+            for a, bb in zip(pts, pts[1:]):
+                dv = bb[1] - a[1]
+                if dv > 0:
+                    pv += dv * bb[2]; vv += dv
+            if vv > 0:
+                sample_vwap = pv / vv
+            past5 = [p for p in pts if now_ts - 360 <= p[0] <= now_ts - 240]
+            if past5 and price:
+                mom5_pct = round((price - past5[0][2]) / past5[0][2] * 100, 2)
         hits.append({
-            **direction_of(price, prev_close, open_price, high, low, interval_pct),
+            **direction_of(price, prev_close, open_price, high, low, interval_pct,
+                           sample_vwap, mom5_pct),
             "interval_pct": interval_pct,
             "code": code, "name": name, "market": info["market"],
             "price": price, "change_pct": change_pct, "prev_close": prev_close,

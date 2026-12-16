@@ -845,7 +845,7 @@ function dtRow(q, extraMeta) {
     extraMeta +
     `｜成交 ${fmt(q.amountYi)} 億元｜市值 ${fmt(Math.round(q.marketCapYi))} 億元</span>` +
     `<span class="dt-reasons">理由：${(q.reasons || []).map(esc).join("、") || "綜合排行"}` +
-    (q.scoreParts ? `（流動性 ${fmt(q.scoreParts.liquidity)}／波動 ${fmt(q.scoreParts.volatility)}／量比 ${fmt(q.scoreParts.volumeRatio)}／趨勢 ${fmt(q.scoreParts.trend)}／市值價格 ${fmt(q.scoreParts.capPrice)}）` : "") +
+    (q.scoreParts ? `（流動性 ${fmt(q.scoreParts.liquidity)}／波動 ${fmt(q.scoreParts.volatility)}／量比 ${fmt(q.scoreParts.volumeRatio)}／盤中動能 ${fmt(q.scoreParts.intraday)}／市值價格 ${fmt(q.scoreParts.capPrice)}）` : "") +
     `</span>` +
     (q.directionFactors ? `<span class="dt-factors">綜合判讀：${esc(q.directionSummary || "")}｜` +
       q.directionFactors.map((f) => `${esc(f.name)}${f.score > 0 ? "+" : ""}${f.score}（${esc(f.note)}）`).join("｜") + `</span>` : "") +
@@ -2264,11 +2264,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-16.2"></script>
+<script src="/kchart.js?v=2026-12-16.3"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-16.2";
+const APP_VERSION = "2026-12-16.3";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

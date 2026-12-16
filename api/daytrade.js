@@ -4,18 +4,16 @@
 // （financial_excluded.json，官方產業別 17，與單沖爆量同一份排除名單）。
 // 盤中報價：證交所 MIS 批次主抓（快取 55 秒、並行 4、錯峰、403/429 不重試），
 // MIS 缺漏才用 Yahoo Finance 備援補重要缺漏（上限 40、標示「備援」）。
-// 評分（0-100，透明公式見 criteria）：流動性25 + 波動25 + 量比25 + 趨勢位置15 + 市值價格10。
+// 評分（0-100，透明公式見 criteria）：流動性25 + 波動25 + 量比25 + 盤中動能15 + 市值價格10。
+// 2026-12-16 重構：OBV/布林日線名單對當沖太慢，方向與評分改以盤中因子為主
+// （VWAP位置/斜率、開盤區間突破、5/15分動能、相對量比、爆量方向），趨勢分析分頁不動。
 // 門檻：市值>100億元、20日均量>=500張、今日量>=300張、今日成交金額>=1000萬元、
 // 今日振幅>=1.5%（盤後以收盤日資料同公式計算）。本檔案不包含任何金鑰。
 
 const baseline = require("../daytrade_baseline.json");
-const indicators = require("../indicators.json");
 const financialExcluded = require("../financial_excluded.json");
 
 const EXCLUDED = new Set((financialExcluded.stocks || []).map((s) => s.code));
-const OBV_SET = new Set((indicators.obv_uptrend || []).map((r) => r.code));
-const LOWER_SET = new Set((indicators.bollinger_lower || []).map((r) => r.code));
-const UPPER_SET = new Set((indicators.bollinger_upper || []).map((r) => r.code));
 const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]);
 
 const CACHE_MS = 55000;
@@ -167,11 +165,8 @@ function scoreQuote(q, elapsedFrac) {
   const expected = Math.max(q.avgLots20 * elapsedFrac, 1);
   const ratio = q.totalLots / expected;
   const volRatioScore = clamp(Math.log2(ratio + 0.25) / 2.5, 0, 1) * 25;
-  // 趨勢位置 15：OBV上升 8 + 布林上緣 7 / 布林下緣 3（下緣僅標示、加分較少）
-  let trend = 0;
-  if (OBV_SET.has(q.code)) trend += 8;
-  if (UPPER_SET.has(q.code)) trend += 7;
-  else if (LOWER_SET.has(q.code)) trend += 3;
+  // 盤中動能 15：VWAP距離5 + 開盤區間突破4 + 15分動能3 + 成交金額3（fetchIntraday 後補）
+  const trend = q.intradayScore || 0;
   // 市值價格 10：市值>500億 6 / >200億 4 / >100億 2；價格 30-800元 4、其餘 2
   const capScore = q.marketCapYi > 500 ? 6 : q.marketCapYi > 200 ? 4 : 2;
   const priceScore = q.price >= 30 && q.price <= 800 ? 4 : 2;
@@ -183,16 +178,16 @@ function scoreQuote(q, elapsedFrac) {
   else if ((q.avgAmp20 || 0) >= 3.5) reasons.push("波動大");
   if (ratio >= 2) reasons.push("量比高");
   else if (ratio >= 1.3) reasons.push("量增");
-  if (OBV_SET.has(q.code)) reasons.push("OBV上升");
-  if (UPPER_SET.has(q.code)) reasons.push("布林上緣");
-  if (LOWER_SET.has(q.code)) reasons.push("布林下緣");
+  if (q.orBreakout) reasons.push(q.orBreakout > 0 ? "突破開盤區間" : "跌破開盤區間");
+  if (q.vwapDistPct !== null && q.vwapDistPct !== undefined && Math.abs(q.vwapDistPct) >= 1)
+    reasons.push(q.vwapDistPct > 0 ? "站上VWAP" : "跌破VWAP");
   return {
     score: Math.round(total * 10) / 10,
     scoreParts: {
       liquidity: Math.round(liq * 10) / 10,
       volatility: Math.round(vol * 10) / 10,
       volumeRatio: Math.round(volRatioScore * 10) / 10,
-      trend,
+      intraday: trend,
       capPrice: capScore + priceScore,
     },
     volumeRatio: Math.round(ratio * 100) / 100,
@@ -202,29 +197,126 @@ function scoreQuote(q, elapsedFrac) {
 }
 
 
-// 多因子方向判讀（2026-12-16）：價格位置/量能/趨勢/波動/資金流五面向各自給分向，
-// 互相矛盾（正負面向各>=2）標「訊號不一致」不硬給方向。資料判讀，非買賣建議。
+// 盤中因子（Yahoo 1分線，免key）：VWAP/斜率、開盤區間(15/30分)、5/15分動能。
+// 只抓候選前段（上限48檔、並行6、6秒逾時），缺資料因子降權標示不造假。
+async function fetchIntraday(q) {
+  const suffix = q.exchange === "otc" ? "TWO" : "TW";
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(q.code)}.${suffix}?interval=1m&range=1d`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const r = data && data.chart && data.chart.result && data.chart.result[0];
+    if (!r || !r.timestamp || !r.indicators || !r.indicators.quote) return null;
+    const ts = r.timestamp, ind = r.indicators.quote[0];
+    const bars = [];
+    for (let i = 0; i < ts.length; i++) {
+      const c = ind.close && ind.close[i], v = ind.volume && ind.volume[i];
+      if (c === null || c === undefined) continue;
+      bars.push({ t: ts[i], o: ind.open[i], h: ind.high[i], l: ind.low[i], c, v: v || 0 });
+    }
+    if (bars.length < 3) return null;
+    let pv = 0, vv = 0, vwapAt = [];
+    for (const b of bars) { const tp = (b.h + b.l + b.c) / 3; pv += tp * b.v; vv += b.v; vwapAt.push(vv ? pv / vv : b.c); }
+    const vwap = vwapAt[vwapAt.length - 1];
+    const ago = (mins) => bars[Math.max(0, bars.length - 1 - mins)];
+    const vwap15 = vwapAt[Math.max(0, bars.length - 1 - 15)];
+    const or = (mins) => { const seg = bars.slice(0, Math.min(mins, bars.length));
+      return { high: Math.max(...seg.map(b => b.h)), low: Math.min(...seg.map(b => b.l)) }; };
+    const last = bars[bars.length - 1].c;
+    const pct = (a, b) => b ? Math.round((a - b) / b * 10000) / 100 : null;
+    // 1分線因子：最後1根量比、方向、連續紅黑K（雜訊大，判讀時需與5分動能同向）
+    const lastBar = bars[bars.length - 1];
+    const prevBars = bars.slice(Math.max(0, bars.length - 21), bars.length - 1);
+    const avgVol1m = prevBars.length ? prevBars.reduce((a, b) => a + b.v, 0) / prevBars.length : 0;
+    let consec = 0;
+    const lastDir = Math.sign(lastBar.c - lastBar.o);
+    for (let i = bars.length - 1; i >= 0 && lastDir !== 0; i--) {
+      if (Math.sign(bars[i].c - bars[i].o) === lastDir) consec++;
+      else break;
+    }
+    return {
+      vol1mRatio: avgVol1m ? Math.round(lastBar.v / avgVol1m * 100) / 100 : null,
+      bar1mDir: lastDir, consecBars: consec * lastDir,
+      mom1Pct: bars.length > 1 ? pct(lastBar.c, bars[bars.length - 2].c) : null,
+      vwap: Math.round(vwap * 100) / 100,
+      vwapDistPct: pct(q.price, vwap),
+      vwapSlopePct: pct(vwap, vwap15),
+      or15: or(15), or30: or(30),
+      mom5Pct: pct(last, ago(5).c), mom15Pct: pct(last, ago(15).c),
+      bars: bars.length,
+    };
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
+async function attachIntraday(quotes) {
+  const targets = quotes.slice(0, 48);
+  for (let i = 0; i < targets.length; i += 6) {
+    await Promise.all(targets.slice(i, i + 6).map(async (q) => {
+      const f = await fetchIntraday(q);
+      if (!f) { q.intradayMissing = true; q.intradayScore = 0; return; }
+      Object.assign(q, f);
+      q.orBreakout = q.price > f.or30.high ? 2 : q.price > f.or15.high ? 1
+        : q.price < f.or30.low ? -2 : q.price < f.or15.low ? -1 : 0;
+      const amountYi = (q.price * q.totalLots * 1000) / 1e8;
+      q.intradayScore = Math.round((
+        clamp(Math.abs(f.vwapDistPct || 0) / 2, 0, 1) * 5 +
+        Math.abs(q.orBreakout) / 2 * 4 +
+        clamp(Math.abs(f.mom15Pct || 0) / 2, 0, 1) * 3 +
+        clamp(amountYi / 5, 0, 1) * 3) * 10) / 10;
+    }));
+  }
+}
+
+// 方向判讀 v2（2026-12-16）：只用盤中最快因子，拿掉 OBV/布林日線計分。
+// VWAP位置±3、開盤區間±2、動能±2、量能方向±2、價格位置±2、VWAP斜率±1；
+// 總分>=4偏多、<=-4偏空、正負面向各>=2標訊號不一致。非買賣建議。
 function directionOf(q, intervalPct) {
   const factors = [];
   const add = (name, score, note) => factors.push({ name, score, note });
-  // 價格位置：漲跌幅 + 相對開盤 + 振幅位置
-  let pos = 0; const posNotes = [];
-  if (q.changePct >= 2) { pos += 2; posNotes.push(`漲${q.changePct}%`); }
-  else if (q.changePct >= 0.5) { pos += 1; posNotes.push(`漲${q.changePct}%`); }
-  else if (q.changePct <= -2) { pos -= 2; posNotes.push(`跌${Math.abs(q.changePct)}%`); }
-  else if (q.changePct <= -0.5) { pos -= 1; posNotes.push(`跌${Math.abs(q.changePct)}%`); }
-  if (q.open && q.price) {
-    const rel = (q.price - q.open) / q.open * 100;
-    if (rel >= 0.5) { pos += 1; posNotes.push("站上開盤"); }
-    else if (rel <= -0.5) { pos -= 1; posNotes.push("跌破開盤"); }
-  } else posNotes.push("無開盤價降權");
-  if (q.high && q.low && q.high > q.low) {
-    const rp = (q.price - q.low) / (q.high - q.low);
-    if (rp >= 0.7) { pos += 1; posNotes.push("近高點"); }
-    else if (rp <= 0.3) { pos -= 1; posNotes.push("近低點"); }
-  }
-  add("價格位置", Math.max(-2, Math.min(2, pos)), posNotes.join("、") || "平盤附近");
-  // 量能：量比 + 爆量區間方向
+  const miss = q.intradayMissing || q.vwapDistPct === undefined;
+  // VWAP 位置（權重最高：當沖多空分界）
+  let v = 0;
+  if (!miss && q.vwapDistPct !== null) {
+    const d = q.vwapDistPct;
+    v = d >= 1 ? 3 : d >= 0.3 ? 2 : d > 0 ? 1 : d <= -1 ? -3 : d <= -0.3 ? -2 : d < 0 ? -1 : 0;
+    add("VWAP位置", v, `VWAP ${q.vwap}元，現價${d >= 0 ? "高" : "低"}${Math.abs(d)}%`);
+  } else add("VWAP位置", 0, "無1分線資料降權");
+  // VWAP 斜率
+  if (!miss && q.vwapSlopePct !== null && q.vwapSlopePct !== undefined) {
+    const sl = q.vwapSlopePct >= 0.1 ? 1 : q.vwapSlopePct <= -0.1 ? -1 : 0;
+    add("VWAP斜率", sl, `近15分VWAP${q.vwapSlopePct >= 0 ? "上移" : "下移"}${Math.abs(q.vwapSlopePct)}%`);
+  } else add("VWAP斜率", 0, "無資料降權");
+  // 開盤區間突破
+  if (!miss && q.orBreakout !== undefined) {
+    add("開盤區間", q.orBreakout,
+      q.orBreakout === 2 ? "突破前30分高點" : q.orBreakout === 1 ? "突破前15分高點"
+      : q.orBreakout === -2 ? "跌破前30分低點" : q.orBreakout === -1 ? "跌破前15分低點"
+      : "區間內震盪");
+  } else add("開盤區間", 0, "無資料降權");
+  // 5/15 分動能
+  if (!miss && q.mom5Pct !== null && q.mom5Pct !== undefined) {
+    let mo = 0;
+    if (q.mom5Pct >= 0.5) mo += 1; else if (q.mom5Pct <= -0.5) mo -= 1;
+    if (q.mom15Pct >= 1) mo += 1; else if (q.mom15Pct <= -1) mo -= 1;
+    add("動能", mo, `5分${q.mom5Pct}%、15分${q.mom15Pct}%`);
+  } else add("動能", 0, "無資料降權");
+  // 1分線：單根不單獨決定方向，需與5分動能同向才加分，矛盾只標註
+  if (!miss && q.vol1mRatio !== null && q.vol1mRatio !== undefined) {
+    const momSign = Math.sign(q.mom5Pct || 0);
+    let one = 0; const notes = [`1分量比${q.vol1mRatio}倍`];
+    if (Math.abs(q.consecBars || 0) >= 3) notes.push(`連${Math.abs(q.consecBars)}根${q.consecBars > 0 ? "紅K" : "黑K"}`);
+    if (q.vol1mRatio >= 2 && q.bar1mDir !== 0) {
+      if (q.bar1mDir === momSign) { one += q.bar1mDir; notes.push("1分爆量與5分動能同向"); }
+      else notes.push("1分爆量與5分動能矛盾，不加分");
+    }
+    if (Math.abs(q.consecBars || 0) >= 3 && Math.sign(q.consecBars) === momSign && momSign !== 0)
+      one += momSign;
+    add("1分線", Math.max(-2, Math.min(2, one)), notes.join("、") + "（Yahoo分鐘線可能延遲）");
+  } else add("1分線", 0, "無1分線資料降權");
+  // 量能方向：爆量區間漲跌優先，否則量比x漲跌
   let vol = 0; const volNotes = [`量比${q.volumeRatio}倍`];
   if (intervalPct !== null && intervalPct !== undefined) {
     if (intervalPct >= 0.3) { vol += 2; volNotes.push("爆量上攻"); }
@@ -234,36 +326,43 @@ function directionOf(q, intervalPct) {
     vol += q.changePct > 0 ? 1 : q.changePct < 0 ? -1 : 0;
     volNotes.push(q.changePct > 0 ? "量增價漲" : q.changePct < 0 ? "量增價跌" : "量增價平");
   }
-  add("量能", Math.max(-2, Math.min(2, vol)), volNotes.join("、"));
-  // 趨勢：OBV上升/布林位置（盤後名單）
-  let trend = 0; const tNotes = [];
-  if (q.obvUp) { trend += 1; tNotes.push("OBV上升"); }
-  if (q.bollingerUpper) { trend += 1; tNotes.push("布林上緣"); }
-  if (q.bollingerLower) { trend -= 1; tNotes.push("布林下緣"); }
-  add("趨勢", trend, tNotes.join("、") || "不在OBV/布林名單");
-  // 波動：振幅大小只給強度不給方向，方向跟隨漲跌
-  let wave = 0;
-  if (q.amplitudePct >= 4) wave = q.changePct > 0 ? 1 : q.changePct < 0 ? -1 : 0;
-  add("波動", wave, `振幅${q.amplitudePct}%${q.amplitudePct >= 4 ? "（大）" : ""}`);
-  // 資金流：OBV盤中估算方向（漲跌方向x量）
-  const flow = q.changePct > 0.5 ? 1 : q.changePct < -0.5 ? -1 : 0;
-  add("資金流", flow, flow > 0 ? "量能往上估算" : flow < 0 ? "量能往下估算" : "方向不明");
+  add("量能方向", vol, volNotes.join("、"));
+  // 價格位置：相對昨收/開盤/振幅位置
+  let pos = 0; const posNotes = [];
+  if (q.changePct >= 2) { pos += 1; posNotes.push(`漲${q.changePct}%`); }
+  else if (q.changePct <= -2) { pos -= 1; posNotes.push(`跌${Math.abs(q.changePct)}%`); }
+  if (q.open && q.price) {
+    const rel = (q.price - q.open) / q.open * 100;
+    if (rel >= 0.5) { pos += 1; posNotes.push("站上開盤"); }
+    else if (rel <= -0.5) { pos -= 1; posNotes.push("跌破開盤"); }
+  }
+  if (q.high && q.low && q.high > q.low) {
+    const rp = (q.price - q.low) / (q.high - q.low);
+    if (rp >= 0.8) posNotes.push("近高點"); else if (rp <= 0.2) posNotes.push("近低點");
+  }
+  if (q.changePct >= 9.5) posNotes.push("接近漲停，追價/流動性風險");
+  if (q.changePct <= -9.5) posNotes.push("接近跌停，賣空回補風險");
+  add("價格位置", Math.max(-2, Math.min(2, pos)), posNotes.join("、") || "平盤附近");
   const total = factors.reduce((a, f) => a + f.score, 0);
   const posF = factors.filter((f) => f.score > 0).length;
   const negF = factors.filter((f) => f.score < 0).length;
   const conflict = posF >= 2 && negF >= 2;
   let direction = "neutral", label = "中性觀察";
-  if (!conflict && total >= 3) { direction = "long"; label = "偏多・買進方向"; }
-  else if (!conflict && total <= -3) { direction = "short"; label = "偏空・賣空方向"; }
+  if (!conflict && total >= 4) { direction = "long"; label = "偏多・買進方向"; }
+  else if (!conflict && total <= -4) { direction = "short"; label = "偏空・賣空方向"; }
   else if (conflict) label = "中性觀察（訊號不一致）";
   const summary = conflict
-    ? `五面向互相矛盾（正${posF}/負${negF}），先觀察不硬判方向`
-    : direction === "long" ? "多數面向偏多，量價配合往上"
-    : direction === "short" ? "多數面向偏空，量價配合往下（賣空限可當沖賣出標的）"
-    : "面向力道不足，方向不明先觀察";
+    ? `盤中因子互相矛盾（正${posF}/負${negF}），先觀察不硬判方向`
+    : direction === "long" ? "VWAP/區間/動能多數偏多，量價配合往上"
+    : direction === "short" ? "VWAP/區間/動能多數偏空，量價配合往下（賣空限可當沖賣出標的）"
+    : "盤中力道不足，方向不明先觀察";
   return { direction, directionLabel: label, directionScore: total,
            directionConflict: conflict, directionFactors: factors,
-           directionSummary: summary };
+           directionSummary: summary,
+           vwap: q.vwap ?? null, vwapDistPct: q.vwapDistPct ?? null,
+           mom5Pct: q.mom5Pct ?? null, mom15Pct: q.mom15Pct ?? null,
+           orBreakout: q.orBreakout ?? null, vol1mRatio: q.vol1mRatio ?? null,
+           consecBars: q.consecBars ?? null, intradayMissing: !!miss };
 }
 
 module.exports = async (req, res) => {
@@ -318,18 +417,18 @@ module.exports = async (req, res) => {
         date: m.d || "",
         time: y ? y.time : m.t || (m.trade && m.trade.t) || "",
         source: y ? "yahoo" : "twse",
-        obvUp: OBV_SET.has(i.code),
-        bollingerUpper: UPPER_SET.has(i.code),
-        bollingerLower: LOWER_SET.has(i.code),
       });
     }
     const eligible = quotes.filter((q) =>
       q.marketCapYi > 100 && q.totalLots >= 300 &&
       q.price * q.totalLots * 1000 >= 1e7 &&
       q.amplitudePct !== null && q.amplitudePct >= 1.5);
-    const ranked = eligible
-      .map((q) => ({ ...q, ...scoreQuote(q, elapsedFrac) }))
-      .sort((a, b) => b.score - a.score)
+    const scoredBase = eligible.map((q) => ({ ...q, ...scoreQuote(q, elapsedFrac) }))
+      .sort((a, b) => b.score - a.score);
+    await attachIntraday(scoredBase);
+    const scoredAll = scoredBase.map((q) => ({ ...q, ...scoreQuote(q, elapsedFrac) }))
+      .sort((a, b) => b.score - a.score);
+    const ranked = scoredAll
       .slice(0, 20)
       .map((q, idx) => ({
         rank: idx + 1, code: q.code, name: q.name, market: q.market,
@@ -337,15 +436,13 @@ module.exports = async (req, res) => {
         totalLots: q.totalLots, avgLots20: Math.round(q.avgLots20),
         avgAmp20: q.avgAmp20, volumeRatio: q.volumeRatio, amountYi: q.amountYi,
         marketCapYi: q.marketCapYi, score: q.score, scoreParts: q.scoreParts,
-        reasons: q.reasons, obvUp: q.obvUp, ...directionOf(q, null),
-        bollingerUpper: q.bollingerUpper, bollingerLower: q.bollingerLower,
+        reasons: q.reasons, ...directionOf(q, null),
         source: q.source, time: q.time, date: q.date,
       }));
 
     // 最新爆量標的（與聊天版 1分/5分序列判定口徑不同，頁面標明）：
     // 有前次快照且間隔 40 秒~15 分鐘時，用累積量差分算區間量與爆量倍數
     // （區間每分鐘量 / 20日均量換算的平均每分鐘量）；否則退回今日量比排行。
-    const scoredAll = eligible.map((q) => ({ ...q, ...scoreQuote(q, elapsedFrac) }));
     const nowMs = Date.now();
     const snapAgeSec = prevSnapshot ? Math.round((nowMs - prevSnapshot.at) / 1000) : null;
     let burstMode = "volume_ratio";
@@ -402,7 +499,6 @@ module.exports = async (req, res) => {
         ? `最新爆量標的：與前次快照（${snapAgeSec} 秒前）累積量差分，區間量>=50張且區間每分鐘量>=20日平均每分鐘量2倍，依倍數與量排序前10。與聊天版09:00-09:15的1分/5分爆量定義不同。`
         : "最新爆量標的：尚無前次快照可差分，暫以今日量比（今日量/20日均量依盤中進度推估）>=1.5倍排行前10；按更新或等自動刷新後將改用快照差分。與聊天版09:00-09:15的1分/5分爆量定義不同。",
       baselineAsOf: baseline.as_of,
-      indicatorsAsOf: indicators.as_of,
       intraday,
       marketStatus: intraday ? "盤中" : "非盤中（顯示最後資料/收盤版）",
       poolCount: list.length,
@@ -421,9 +517,10 @@ module.exports = async (req, res) => {
       criteria: "候選池：全市場普通股（排除ETF/ETN/權證與銀行/證券/金控/保險/期貨/票券等金融股40檔），" +
         "門檻：市值>100億元、20日均量>=500張、今日量>=300張、今日成交金額>=1000萬元、今日振幅>=1.5%。" +
         "評分100分：流動性25（成交金額+20日均量）+波動25（今日振幅+20日平均振幅）+" +
-        "量比25（今日量/20日均量依盤中進度推估）+趨勢位置15（OBV上升8、布林上緣7、布林下緣3）+市值價格10。" +
+        "量比25（今日量/20日均量依盤中進度推估）+盤中動能15（VWAP距離5、開盤區間突破4、15分動能3、成交金額3）+市值價格10。" +
+        "OBV/布林日線名單已移除當沖計分（太慢），只在趨勢分析分頁。" +
         "基準日為最近收盤日，盤中每30秒刷新（伺服器快取55秒）。",
-      disclaimer: "當沖推薦為資料排行，依量能/波動/流動性評分，非買賣建議、不保證獲利，當沖風險高請自行判斷。方向判讀為五面向（價格位置/量能/趨勢/波動/資金流）交叉驗證：總分>=3偏多・買進方向、<=-3偏空・賣空方向、正負面向各>=2標訊號不一致不硬判；無VWAP/開盤價等因子時降權並註明。賣空（先賣後買）僅限可當沖賣出標的，需注意借券/融券與漲停限制。",
+      disclaimer: "當沖推薦為資料排行，依盤中量能/波動/流動性評分，非買賣建議、不保證獲利，當沖風險高請自行判斷。方向判讀只用盤中因子：VWAP位置±3、開盤區間突破±2、5/15分動能±2、1分線±2（需與5分動能同向才加分）、量能方向±2、價格位置±2、VWAP斜率±1，總分>=4偏多・買進方向、<=-4偏空・賣空方向、正負面向各>=2標訊號不一致不硬判；OBV/布林日線已移除計分。無1分線資料時因子降權並註明。賣空（先賣後買）僅限可當沖賣出標的，需注意借券/融券與漲停限制。",
       ranked,
     };
     cachedPayload = payload;
