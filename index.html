@@ -1164,7 +1164,7 @@ async function loadDmi() {
       `<p>${esc(d.scope || "")}</p><p>${esc(d.dmi || "")}</p>` +
       `<p>${esc(d.golden_cross || "")}</p><p>${esc(d.death_cross || "")}</p>` +
       `<p>${esc(d.near_golden_cross || "")}</p><p>${esc(d.near_death_cross || "")}</p>` +
-      `<p>點任一檔看技術圖（線圖3會顯示 DMI）與說明分析，返回會回到 DMI 原子選項原位置。名單為收盤判定、非盤中即時重算；即時價為盤中行情（自動刷新）。每個交易日收盤後更新，歷史保留 30 天。</p>` +
+      `<p>點任一檔看技術圖（三格依你的齒輪設定）與說明分析，返回會回到 DMI 原子選項原位置。名單為收盤判定、非盤中即時重算；即時價為盤中行情（自動刷新）。每個交易日收盤後更新，歷史保留 30 天。</p>` +
       `<p>ADX6 只看趨勢強弱、不看方向：ADX≥25 趨勢強、20-25 趨勢形成、&lt;20 趨勢弱；盤整時 +DI/-DI 交叉容易是假訊號，即將交叉只是依近 5 日趨勢推估、可能不發生。量比=今日累積量/20日均量（盤中未依進度調整，越早越低）。非買賣建議、不保證獲利。</p>` +
       `<p>回測參考（樣本很小、僅供理解限制）：2026-12-14 DMI 名單隔日（12/15 大盤跌 2.5%）平均漲跌 黃金交叉 -0.87%（60檔）、死亡交叉 -1.16%（100檔）、即將黃金 -1.23%（42檔）；12月整體偏弱，單日樣本不能推論勝率。</p>`;
     restoreScroll(scrollState);
@@ -1902,6 +1902,7 @@ document.addEventListener("pointerdown", (e) => {
     .then((d) => { if (d && d.candles) stockLocalCache.set(code, { kline: d }); }).catch(() => {});
 }, { passive: true });
 function selectSuggestion(code, name) {
+  if (typeof setKChartEntryMode === "function") setKChartEntryMode(null);
   stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY;
   lookupInput.value = `${code} ${name}`;
   lookupClear.hidden = false;
@@ -1919,14 +1920,14 @@ async function submitLookup() {
     return;
   }
   const leading = raw.match(/^([0-9A-Za-z]{4,6})(\s|$)/);
-  if (leading) { stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw, true); return; }
+  if (leading) { if (typeof setKChartEntryMode === "function") setKChartEntryMode(null); stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(leading[1].toUpperCase(), raw, true); return; }
   try { await loadStockIndex(); } catch (e) { /* 索引載入失敗時仍嘗試代號查詢 */ }
   const q = raw.replace(/\s+/g, "");
   const exact = (stockIndex || []).find((st) => st.name.replace(/\s+/g, "") === q);
   if (exact) { selectSuggestion(exact.code, exact.name); return; }
   const first = findSuggestions(raw)[0];
   if (first) { selectSuggestion(first.code, first.name); return; }
-  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(raw.toUpperCase(), raw, true); return; }
+  if (/^[0-9A-Za-z]{4,6}$/.test(raw)) { if (typeof setKChartEntryMode === "function") setKChartEntryMode(null); stockSource = { label: "查詢", cls: "" }; returnTab = "lookup"; returnScrollY = window.scrollY; lookupInput.blur(); startLookup(raw.toUpperCase(), raw, true); return; }
   summary.innerHTML = `<span class="error">找不到「${esc(raw)}」，請確認名稱或改輸入代號。</span>`;
   hideSuggestions();
 }
@@ -2083,6 +2084,9 @@ function computeStockSource() {
 }
 function openStockTechnical(code, name, source) {
   stockSource = source || computeStockSource();
+  /* 只有 OBV 名單入口第三格強制 OBV，其餘入口照齒輪設定（2026-12-17） */
+  if (typeof setKChartEntryMode === "function")
+    setKChartEntryMode(currentTab === "obv" ? "obv" : null);
   if (currentTab !== "dmi") {
     pendingDmiNote = "";
   }
@@ -2468,11 +2472,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.3"></script>
+<script src="/kchart.js?v=2026-12-17.4"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.3";
+const APP_VERSION = "2026-12-17.4";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

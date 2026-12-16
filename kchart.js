@@ -57,6 +57,27 @@ try{indSettings=JSON.parse(localStorage.getItem(IND_KEY)||"null");}catch(e){indS
   if(migrated){try{localStorage.setItem(IND_KEY,JSON.stringify(indSettings));}catch(e){}}
 })();
 function saveIndSettings(){try{localStorage.setItem(IND_KEY,JSON.stringify(indSettings));}catch(e){}}
+/* 入口覆蓋（2026-12-17 使用者決定）：只有 OBV 名單入口第三格強制 OBV；
+   布林／DMI／其他入口全部照齒輪設定。覆蓋不寫回齒輪存檔，
+   OBV 參數取齒輪中 OBV 的設定值（任一格），標籤隨參數顯示。 */
+let kChartEntryMode=null;
+function setKChartEntryMode(mode){kChartEntryMode=mode==="obv"?"obv":null;}
+function effectiveIndSettings(){
+  if(kChartEntryMode!=="obv")return indSettings;
+  const eff=JSON.parse(JSON.stringify(indSettings));
+  const obvItems=eff.panels.map(p=>p.items.find(i=>i.id==="obv")).filter(Boolean);
+  const src=obvItems.find(i=>i.on)||eff.panels[2].items.find(i=>i.id==="obv")||obvItems[0];
+  eff.panels.forEach((panel,pi)=>{
+    panel.items.forEach(item=>{
+      if(pi===2)item.on=item.id==="obv";
+      else if(item.id==="obv")item.on=false;
+    });
+  });
+  eff.panels[2].enabled=true;
+  const target=eff.panels[2].items.find(i=>i.id==="obv");
+  if(target&&src){target.params=[...src.params];target.flag=!!src.flag;}
+  return eff;
+}
 let kPeriod="d",kCache={},kMeta=null,kCandles=[],kEnd=null,kCross=null,kLoading=false,kError="",kPointer=null,kFetchedAt=0;
 const kView=60; /* 顯示根數固定 60（使用者 2026-12-15 拿掉 60/120/全部/最新按鈕） */
 let kUpdating=false,kUpdateStatus="";
@@ -195,10 +216,10 @@ function computeIndicator(id,params,flag,candles){
   }
 }
 let kComputed=null;
-/* 三格完全依使用者齒輪設定，任何入口都不強制覆蓋（2026-12-16 使用者決定） */
+/* 三格依齒輪設定；唯一例外 OBV 入口第三格強制 OBV（2026-12-17 使用者決定） */
 function computeAllIndicators(){
   if(!kCandles.length){kComputed=null;return;}
-  kComputed=indSettings.panels.map((panel,pi)=>{
+  kComputed=effectiveIndSettings().panels.map((panel,pi)=>{
     const out={};
     for(const item of panel.items)if(item.on&&item.id!=="kline"){
       out[item.id]=computeIndicator(item.id,item.params,item.flag,kCandles);
@@ -216,7 +237,7 @@ function kArrow(v,prev){
 function kCls(v,prev){return v>prev?"si-up":v<prev?"si-down":"si-flat";}
 function kValText(panelIdx,idx){
   if(!kComputed)return"";
-  const panel=indSettings.panels[panelIdx],parts=[];
+  const panel=effectiveIndSettings().panels[panelIdx],parts=[];
   for(const item of panel.items){
     if(!item.on)continue;
     if(item.id==="kline")continue;
@@ -261,8 +282,9 @@ function renderStockInfo(){
           <button type="button" data-kstep="10" aria-label="往後10根">»</button>
         </div>
         <div class="k-pos" id="k-pos">${sel?`選取 ${esc(sel.date)}（第 ${idx+1}／共 ${kCandles.length} 根）`:""}</div>`:"";
+  const effPanels=effectiveIndSettings().panels;
   const panelsHtml=[0,1,2].map(pi=>{
-    if(pi>0&&!indSettings.panels[pi].enabled)return"";
+    if(pi>0&&!effPanels[pi].enabled)return"";
     return `<div class="k-panel"><div class="k-values" id="k-values-${pi}">${kCandles.length?kValText(pi,idx):""}</div>
       <canvas class="k-canvas ${pi===0?"k-main":"k-sub"}" id="k-canvas-${pi}"></canvas></div>${pi===0?stepHtml:""}`;
   }).join("");
@@ -419,20 +441,21 @@ function drawKCharts(){
   if(!kCandles.length||!kComputed)return;
   const{start,end}=kVisibleRange(),count=end-start;
   const selIdx=kSelIdx();
+  const effPanels=effectiveIndSettings().panels;
   for(let pi=0;pi<3;pi++){
-    if(pi>0&&!indSettings.panels[pi].enabled)continue;
+    if(pi>0&&!effPanels[pi].enabled)continue;
     const canvas=document.getElementById("k-canvas-"+pi);
     if(!canvas)continue;
     const dpr=window.devicePixelRatio||1,W=canvas.clientWidth,H=canvas.clientHeight;
     if(!W||!H)continue;
     canvas.width=W*dpr;canvas.height=H*dpr;
     const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
-    const padT=6,padB=pi===2||(pi===1&&!indSettings.panels[2].enabled)?18:6;
+    const padT=6,padB=pi===2||(pi===1&&!effPanels[2].enabled)?18:6;
     const plotW=W-K_PAD_L-K_PAD_R,plotH=H-padT-padB;
     const x=i=>K_PAD_L+(i-start+0.5)*(plotW/count);
     const bw=Math.max(1,plotW/count*0.65);
     ctx.font="12px sans-serif";
-    const panel=indSettings.panels[pi];
+    const panel=effPanels[pi];
     const showK=panel.items.some(it=>it.id==="kline"&&it.on);
     const comps=panel.items.filter(it=>it.on&&it.id!=="kline")
       .map(it=>kComputed[pi][it.id]).filter(Boolean);
