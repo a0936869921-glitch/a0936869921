@@ -161,6 +161,14 @@
     font-size: clamp(13px, 4.1vw, 16px); letter-spacing: 0; overflow: hidden; }
   #dmi-subtabs button[data-dmi="golden"].active,
   #dmi-subtabs button[data-dmi="near_golden"].active { background: #ffd600; border-color: #ffd600; color: #000; }
+  #dt-dir-subtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  #dt-dir-subtabs button { height: 52px; min-height: 52px; padding: 6px 4px; white-space: nowrap;
+    font-size: clamp(13px, 4.1vw, 16px); letter-spacing: 0; overflow: hidden; border-radius: 999px;
+    font-family: inherit; border: 1px solid rgba(128,128,128,.5); background: transparent; color: inherit; cursor: pointer; }
+  #dt-dir-subtabs button[data-dir="all"].active { background: #e65100; border-color: #e65100; color: #fff; font-weight: 700; }
+  #dt-dir-subtabs button[data-dir="long"].active { background: #d32f2f; border-color: #d32f2f; color: #fff; font-weight: 700; }
+  #dt-dir-subtabs button[data-dir="short"].active { background: #2e7d32; border-color: #2e7d32; color: #fff; font-weight: 700; }
+  #dt-dir-subtabs button[data-dir="neutral"].active { background: #757575; border-color: #757575; color: #fff; font-weight: 700; }
   .dt-section-head { font-size: 1.05rem; font-weight: 800; margin: 14px 0 2px; }
   .dt-section-sub { color: #888; font-size: .9rem; margin: 0 0 6px; line-height: 1.5; }
   .up { color: #d32f2f; } .down { color: #2e7d32; }
@@ -624,6 +632,12 @@
     <span id="dt-refresh-status">點更新抓最新單沖標的</span>
   </div>
   <div class="summary" id="dt-summary">載入單沖標的中…</div>
+  <div id="dt-dir-subtabs" role="tablist" aria-label="單沖方向分類">
+    <button type="button" data-dir="all" class="active">全部</button>
+    <button type="button" data-dir="long">偏多買進</button>
+    <button type="button" data-dir="short">偏空賣空</button>
+    <button type="button" data-dir="neutral">中性觀察</button>
+  </div>
   <h3 class="dt-section-head">最新爆量標的</h3>
   <p class="dt-section-sub" id="dt-burst-sub"></p>
   <div id="dt-burst-list"></div>
@@ -789,6 +803,32 @@ setInterval(() => {
 
 /* 單沖分頁：最新爆量標的＋當沖推薦排行（資料排行，非買賣建議） */
 let dtLoading = false;
+let dtData = null;
+let dtDirFilter = "all";
+const DT_DIR_LABELS = { all: "全部", long: "偏多買進", short: "偏空賣空", neutral: "中性觀察" };
+function renderDaytradeLists() {
+  if (!dtData) return;
+  const burstAll = dtData.burst || [], rankedAll = dtData.ranked || [];
+  const counts = { all: burstAll.length + rankedAll.length, long: 0, short: 0, neutral: 0 };
+  [...burstAll, ...rankedAll].forEach((q) => { counts[q.direction || "neutral"] = (counts[q.direction || "neutral"] || 0) + 1; });
+  document.querySelectorAll("#dt-dir-subtabs button").forEach((b) => {
+    b.textContent = `${DT_DIR_LABELS[b.dataset.dir]}（${counts[b.dataset.dir] || 0}檔）`;
+    b.classList.toggle("active", b.dataset.dir === dtDirFilter);
+  });
+  const keep = (q) => dtDirFilter === "all" || (q.direction || "neutral") === dtDirFilter;
+  const burst = burstAll.filter(keep), ranked = rankedAll.filter(keep);
+  const emptyMsg = dtDirFilter === "all" ? null
+    : `<div class="notes"><p>目前「${DT_DIR_LABELS[dtDirFilter]}」方向無標的，切換分類或等自動刷新再看。</p></div>`;
+  document.getElementById("dt-burst-list").innerHTML = burst.length
+    ? burst.map((q) => dtRow(q,
+        q.deltaLots !== null && q.deltaLots !== undefined
+          ? `｜區間 +${fmt(q.deltaLots)} 張（${fmt(q.intervalSec)} 秒）｜爆量 ${fmt(q.burstRatio)} 倍`
+          : "")).join("")
+    : (emptyMsg || `<div class="notes"><p>目前無符合爆量門檻的標的，按更新或等自動刷新再看。</p></div>`);
+  document.getElementById("dt-list").innerHTML = ranked.length
+    ? ranked.map((q) => dtRow(q, "")).join("")
+    : (emptyMsg || `<div class="notes"><p>目前無符合門檻的標的（盤初量能未達門檻時可能暫時空白）。</p></div>`);
+}
 let dtCooldownUntil = 0;
 function dtRow(q, extraMeta) {
   const cls = q.changePct > 0 ? "up" : q.changePct < 0 ? "down" : "";
@@ -838,16 +878,8 @@ async function loadDaytrade(force) {
       (data.fallback && data.fallback.used ? `、Yahoo 備援 ${data.sourceCounts.yahoo} 檔` : "") +
       `｜每 30 秒自動更新`;
     document.getElementById("dt-burst-sub").textContent = data.burstCriteria || "";
-    const burst = data.burst || [];
-    document.getElementById("dt-burst-list").innerHTML = burst.length
-      ? burst.map((q) => dtRow(q,
-          q.deltaLots !== null && q.deltaLots !== undefined
-            ? `｜區間 +${fmt(q.deltaLots)} 張（${fmt(q.intervalSec)} 秒）｜爆量 ${fmt(q.burstRatio)} 倍`
-            : "")).join("")
-      : `<div class="notes"><p>目前無符合爆量門檻的標的，按更新或等自動刷新再看。</p></div>`;
-    document.getElementById("dt-list").innerHTML = data.ranked.length
-      ? data.ranked.map((q) => dtRow(q, "")).join("")
-      : `<div class="notes"><p>目前無符合門檻的標的（盤初量能未達門檻時可能暫時空白）。</p></div>`;
+    dtData = data;
+    renderDaytradeLists();
     document.getElementById("dt-notes").innerHTML =
       `<p>${esc(data.criteria)}</p><p>${esc(data.disclaimer)}</p>` +
       `<p>聊天單沖爆量回報只在開盤 09:00-09:15；09:15 後在此分頁按「更新」看最新標的。點任一檔看技術分析，返回會回到單沖分頁原位置。銀行/證券/金控/保險/期貨/票券等金融股已排除（官方產業別17金融保險業40檔，與單沖爆量同一口徑）。</p>`;
@@ -873,6 +905,12 @@ async function loadDaytrade(force) {
   }
 }
 document.getElementById("dt-refresh").addEventListener("click", () => loadDaytrade(true));
+document.getElementById("dt-dir-subtabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-dir]");
+  if (!b) return;
+  dtDirFilter = b.dataset.dir;
+  renderDaytradeLists();
+});
 document.getElementById("panel-daytrade").addEventListener("click", (e) => {
   const btn = e.target.closest(".dt-item[data-code]");
   if (!btn) return;
