@@ -60,7 +60,7 @@ async function fetchMisBatch(items) {
   const url = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp" +
     `?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), misSlowMode ? 18000 : 8000);
   try {
     const resp = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal,
@@ -91,7 +91,9 @@ async function fetchMisAll(items) {
       try {
         return await fetchMisBatch(chunk);
       } catch (e) {
-        throw e; // 不重試：逾時批次直接降級（Yahoo補/缺漏標示），避免首屏等60秒
+        if (!misSlowMode || e.status === 403 || e.status === 429) throw e;
+        await sleep(1000 + Math.random() * 500);
+        return fetchMisBatch(chunk);
       }
     }));
     results.forEach((r) => {
@@ -444,8 +446,10 @@ function directionOf(q, intervalPct) {
 }
 
 let refreshPromise = null;
-function refreshInBackground() {
+let misSlowMode = false; // 背景重建用長逾時+重試提升覆蓋，不阻塞首屏
+function refreshInBackground(slow) {
   if (refreshPromise) return refreshPromise;
+  misSlowMode = !!slow;
   refreshPromise = buildPayload()
     .catch(() => null)
     .finally(() => { refreshPromise = null; });
@@ -616,7 +620,7 @@ module.exports = async (req, res) => {
     const cacheAge = Date.now() - cachedAt;
     if (cachedPayload && cacheAge < 180000) {
       const needRefresh = cacheAge >= (force ? FORCE_MIN_MS : CACHE_MS);
-      if (needRefresh) refreshInBackground();
+      if (needRefresh) refreshInBackground(true);
       res.setHeader("Cache-Control", "public, s-maxage=25, stale-while-revalidate=600");
       res.status(200).json({
         ...cachedPayload,
