@@ -540,8 +540,51 @@ def surge_of(mom5_pct, vol_ratio, high, low, price):
     return None
 
 
+def market_filter():
+    """大盤濾網：加權指數 Yahoo ^TWII 1分線漲跌幅/VWAP/開盤區間各±1，
+    >=2偏多、<=-2偏空、其餘中性。失敗回中性不調整。"""
+    try:
+        import urllib.request as _u
+        req = _u.Request("https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1m&range=1d",
+                         headers={"User-Agent": "Mozilla/5.0"})
+        with _u.urlopen(req, timeout=5) as r:
+            data = json.load(r)
+        res = data["chart"]["result"][0]
+        ind = res["indicators"]["quote"][0]
+        bars = [(ind["high"][i], ind["low"][i], ind["close"][i], ind["volume"][i] or 0)
+                for i in range(len(res["timestamp"])) if ind["close"][i] is not None]
+        if len(bars) < 5:
+            return {"state": "neutral", "label": "大盤中性", "score": 0, "available": False}
+        last = bars[-1][2]
+        prev = res["meta"].get("chartPreviousClose")
+        pv = sum((h + l + c) / 3 * v for h, l, c, v in bars)
+        vv = sum(v for _, _, _, v in bars)
+        vwap = pv / vv if vv else sum(c for _, _, c, _ in bars) / len(bars)
+        seg = bars[:30]
+        score = 0
+        chg = (last - prev) / prev * 100 if prev else 0
+        score += 1 if chg >= 0.5 else -1 if chg <= -0.5 else 0
+        dist = (last - vwap) / vwap * 100
+        score += 1 if dist >= 0.15 else -1 if dist <= -0.15 else 0
+        score += 1 if last > max(h for h, _, _, _ in seg) else -1 if last < min(l for _, l, _, _ in seg) else 0
+        state = "bullish" if score >= 2 else "bearish" if score <= -2 else "neutral"
+        return {"state": state, "score": score, "available": True,
+                "label": {"bullish": "大盤偏多", "bearish": "大盤偏空", "neutral": "大盤中性"}[state],
+                "change_pct": round(chg, 2), "vwap_dist_pct": round(dist, 2)}
+    except Exception:
+        return {"state": "neutral", "label": "大盤中性", "score": 0, "available": False}
+
+
+_market = None
+def _market_cache():
+    global _market
+    if _market is None:
+        _market = market_filter()
+    return _market
+
+
 def direction_of(price, prev_close, open_price, high, low, interval_pct=None,
-                 vwap=None, mom5_pct=None, surge=None):
+                 vwap=None, mom5_pct=None, surge=None, market=None):
     """方向判讀 v2（只用盤中因子，OBV/布林日線不計分，非買賣建議）：
     取樣VWAP位置/5分動能/漲跌幅/相對開盤/振幅位置/爆量區間漲跌；
     ⚡急拉/急跌（45度陡峭+量增）加權±2並標示，留意追高殺低風險。
@@ -578,13 +621,22 @@ def direction_of(price, prev_close, open_price, high, low, interval_pct=None,
     if mom5_pct is not None:
         if mom5_pct >= 0.5: score += 1; reasons.append("5分動能向上")
         elif mom5_pct <= -0.5: score -= 1; reasons.append("5分動能向下")
+    # 大盤濾網：順勢+1加權、逆勢-1降權（聊天版分數尺度較小）
+    mf = (market or {}).get("state")
+    if mf == "bullish":
+        score += 1; reasons.append("大盤偏多順勢加權")
+    elif mf == "bearish":
+        score -= 1; reasons.append("大盤偏空順勢加權")
     if score >= 3:
         label, key = "偏多・買進方向", "long"
     elif score <= -3:
         label, key = "偏空・賣空方向", "short"
     else:
         label, key = "中性觀察", "neutral"
-    return {"direction": key, "direction_label": label, "surge": surge,
+    counter = (key == "long" and mf == "bearish") or (key == "short" and mf == "bullish")
+    if counter:
+        label += "（逆勢）"; reasons.append("逆勢標的，大盤方向相反")
+    return {"direction": key, "direction_label": label, "counter_trend": counter, "surge": surge,
             "surge_label": ("⚡急拉中" if surge == "up" else
                             "⚡急跌中" if surge == "down" else None),
             "direction_score": score, "direction_reasons": reasons}
@@ -641,6 +693,9 @@ def self_test():
     assert surge_of(-1.8, 3.0, 100, 94, 95) == "down"
     assert surge_of(0.3, 3.0, 106, 100, 105) is None
     assert direction_of(105, 100, 101, 106, 100, 0.5, 102, 1.5, "up")["surge_label"] == "⚡急拉中"
+    assert direction_of(105, 100, 101, 106, 100, 0.5, 102, 0.8, None,
+                        {"state": "bearish"})["direction_score"] == \
+        direction_of(105, 100, 101, 106, 100, 0.5, 102, 0.8)["direction_score"] - 1
     print("self-test OK", json.dumps(d, ensure_ascii=False),
           "excluded", meta["count"])
     return 0
@@ -794,7 +849,7 @@ def main(argv=None):
                          high, low, price)
         hits.append({
             **direction_of(price, prev_close, open_price, high, low, interval_pct,
-                           sample_vwap, mom5_pct, surge),
+                           sample_vwap, mom5_pct, surge, _market_cache()),
             "interval_pct": interval_pct,
             "code": code, "name": name, "market": info["market"],
             "price": price, "change_pct": change_pct, "prev_close": prev_close,
@@ -857,6 +912,7 @@ def main(argv=None):
         "fugle_fallback": {"candidate_count": len(fugle_candidates), **fugle_stats},
         "judging": judging, "dry_run": dry_run, "sampling_mode": sampling_mode,
         "hits_total": len(hits), "hits_fresh": len(fresh),
+        "market_filter": _market_cache() if judging else None,
         "top5": fresh[:5], "hits": fresh, "price_fill": price_fill,
         "quota_warn": quota_warn, "rate_limited": rate_limited,
         "note": "1分量>=前20分平均x3且>=100張，或5分量>=前30分平均x2.5且>=300張；"
@@ -879,6 +935,7 @@ def main(argv=None):
         "fallback": result["fallback"], "fugle_fallback": result["fugle_fallback"],
         "rate_limited": rate_limited,
         "top5": fresh[:5], "hits_fresh": len(fresh), "sampling_mode": sampling_mode,
+        "market_filter": result["market_filter"],
         "price_fill": price_fill,
     }
     print(json.dumps(payload, ensure_ascii=False))

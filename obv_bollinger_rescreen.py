@@ -429,6 +429,15 @@ def main():
         result["dmi"] = dmi_lists.generate(args.staging, target.isoformat())
     except Exception as e:
         result["dmi"] = {"ok": False, "error": str(e)}
+    # 訊號績效追蹤同步更新（記錄當日盤中訊號+回算1/3/5日，失敗不擋）
+    try:
+        sys.path.insert(0, BASE)
+        sys.path.insert(0, args.staging)
+        import signal_performance
+        result["signal_performance"] = signal_performance.generate(
+            args.staging, target.isoformat(), record=True)
+    except Exception as e:
+        result["signal_performance"] = {"ok": False, "error": str(e)}
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

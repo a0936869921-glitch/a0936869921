@@ -334,6 +334,51 @@ async function attachIntraday(quotes) {
   }
 }
 
+
+// 大盤濾網（2026-12-16）：加權指數 Yahoo ^TWII 1分線（免key、可能延遲）
+// 漲跌幅±1、相對VWAP±1、開盤區間(前30分)突破±1，總分>=2大盤偏多、<=-2偏空、
+// 其餘中性。方向判讀套用：偏多日偏多+2/偏空-2（逆勢降權），偏空日反之。
+let marketFilter = { state: "neutral", label: "大盤中性", score: 0, available: false };
+async function fetchMarketFilter() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
+  try {
+    const url = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1m&range=1d";
+    const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal });
+    if (!resp.ok) return marketFilter;
+    const data = await resp.json();
+    const r = data && data.chart && data.chart.result && data.chart.result[0];
+    if (!r || !r.timestamp) return marketFilter;
+    const ind = r.indicators.quote[0], bars = [];
+    for (let i = 0; i < r.timestamp.length; i++) {
+      const c = ind.close && ind.close[i];
+      if (c === null || c === undefined) continue;
+      bars.push({ o: ind.open[i], h: ind.high[i], l: ind.low[i], c, v: (ind.volume && ind.volume[i]) || 0 });
+    }
+    if (bars.length < 5) return marketFilter;
+    const prevClose = r.meta && r.meta.chartPreviousClose;
+    const last = bars[bars.length - 1].c;
+    let pv = 0, vv = 0;
+    for (const b of bars) { const tp = (b.h + b.l + b.c) / 3; pv += tp * b.v; vv += b.v; }
+    const vwap = vv ? pv / vv : bars.reduce((a, b) => a + b.c, 0) / bars.length;
+    const seg = bars.slice(0, Math.min(30, bars.length));
+    const orHigh = Math.max(...seg.map(b => b.h)), orLow = Math.min(...seg.map(b => b.l));
+    const changePct = prevClose ? Math.round((last - prevClose) / prevClose * 10000) / 100 : null;
+    const vwapDistPct = Math.round((last - vwap) / vwap * 10000) / 100;
+    let score = 0; const parts = [];
+    if (changePct !== null) { const v = changePct >= 0.5 ? 1 : changePct <= -0.5 ? -1 : 0; score += v; parts.push(`漲跌${changePct}%`); }
+    { const v = vwapDistPct >= 0.15 ? 1 : vwapDistPct <= -0.15 ? -1 : 0; score += v; parts.push(`相對VWAP${vwapDistPct >= 0 ? "+" : ""}${vwapDistPct}%`); }
+    { const v = last > orHigh ? 1 : last < orLow ? -1 : 0; score += v; parts.push(v === 1 ? "突破開盤區間" : v === -1 ? "跌破開盤區間" : "開盤區間內"); }
+    const state = score >= 2 ? "bullish" : score <= -2 ? "bearish" : "neutral";
+    marketFilter = { state, score, available: true,
+      label: state === "bullish" ? "大盤偏多" : state === "bearish" ? "大盤偏空" : "大盤中性",
+      indexPrice: Math.round(last * 100) / 100, changePct, vwapDistPct,
+      detail: parts.join("、") + "（Yahoo分鐘線可能延遲）",
+      rule: "大盤偏多時方向分+2、偏空時-2：順勢加權、逆勢降權並標逆勢；中性不調整" };
+    return marketFilter;
+  } catch { return marketFilter; } finally { clearTimeout(timer); }
+}
+
 // 方向判讀 v2（2026-12-16）：只用盤中最快因子，拿掉 OBV/布林日線計分。
 // VWAP位置±3、開盤區間±2、動能±2、量能方向±2、價格位置±2、VWAP斜率±1；
 // 總分>=4偏多、<=-4偏空、正負面向各>=2標訊號不一致。非買賣建議。
@@ -418,9 +463,15 @@ function directionOf(q, intervalPct) {
   if (q.changePct >= 9.5) posNotes.push("接近漲停，追價/流動性風險");
   if (q.changePct <= -9.5) posNotes.push("接近跌停，賣空回補風險");
   add("價格位置", Math.max(-2, Math.min(2, pos)), posNotes.join("、") || "平盤附近");
+  // 大盤濾網：順勢加權、逆勢降權
+  const mfAdj = marketFilter.state === "bullish" ? 2 : marketFilter.state === "bearish" ? -2 : 0;
+  add("大盤濾網", mfAdj, marketFilter.available
+    ? `${marketFilter.label}（${marketFilter.detail}）${mfAdj ? "，方向分" + (mfAdj > 0 ? "+" : "") + mfAdj : "，不調整"}`
+    : "大盤資料未取得，不調整");
   const total = factors.reduce((a, f) => a + f.score, 0);
-  const posF = factors.filter((f) => f.score > 0).length;
-  const negF = factors.filter((f) => f.score < 0).length;
+  const stockFactors = factors.filter((f) => f.name !== "大盤濾網");
+  const posF = stockFactors.filter((f) => f.score > 0).length;
+  const negF = stockFactors.filter((f) => f.score < 0).length;
   const conflict = posF >= 2 && negF >= 2;
   let direction = "neutral", label = "中性觀察";
   if (!conflict && total >= 4) { direction = "long"; label = "偏多・買進方向"; }
@@ -431,7 +482,10 @@ function directionOf(q, intervalPct) {
     : direction === "long" ? "VWAP/區間/動能多數偏多，量價配合往上"
     : direction === "short" ? "VWAP/區間/動能多數偏空，量價配合往下（賣空限可當沖賣出標的）"
     : "盤中力道不足，方向不明先觀察";
-  return { direction, directionLabel: label, directionScore: total,
+  const counterTrend = (direction === "long" && marketFilter.state === "bearish") ||
+    (direction === "short" && marketFilter.state === "bullish");
+  if (counterTrend) label += "（逆勢）";
+  return { direction, directionLabel: label, directionScore: total, counterTrend,
            directionConflict: conflict, directionFactors: factors,
            directionSummary: summary,
            vwap: q.vwap ?? null, vwapDistPct: q.vwapDistPct ?? null,
@@ -459,7 +513,8 @@ function refreshInBackground(slow) {
 async function buildPayload() {
   {
     const list = pool();
-    const { byCode, failedBatches, stopped } = await fetchMisAll(list);
+    const [misResult] = await Promise.all([fetchMisAll(list), fetchMarketFilter()]);
+    const { byCode, failedBatches, stopped } = misResult;
     const missing = list.filter((i) => {
       const m = byCode.get(i.code);
       return !m || (num(m.z) === null && num(m.trade && m.trade.z) === null);
@@ -580,6 +635,7 @@ async function buildPayload() {
         ? `最新爆量標的：與前次快照（${snapAgeSec} 秒前）累積量差分，區間量>=50張且區間每分鐘量>=20日平均每分鐘量2倍，依倍數與量排序前10。與聊天版09:00-09:15的1分/5分爆量定義不同。`
         : "最新爆量標的：尚無前次快照可差分，暫以今日量比（今日量/20日均量依盤中進度推估）>=1.5倍排行前10；按更新或等自動刷新後將改用快照差分。與聊天版09:00-09:15的1分/5分爆量定義不同。",
       baselineAsOf: baseline.as_of,
+      marketFilter,
       intraday,
       marketStatus: intraday ? "盤中" : "非盤中（顯示最後資料/收盤版）",
       poolCount: list.length,
@@ -602,6 +658,7 @@ async function buildPayload() {
         "OBV/布林日線名單已移除當沖計分（太慢），只在趨勢分析分頁。" +
         "基準日為最近收盤日，盤中每30秒刷新（伺服器快取55秒）。",
       disclaimer: "當沖推薦為資料排行，依盤中量能/波動/流動性評分，非買賣建議、不保證獲利，當沖風險高請自行判斷。方向判讀只用盤中因子：VWAP位置±3、開盤區間突破±2、5/15分動能±2、1分線急拉/急跌±3（見下）、量能方向±2、價格位置±2、VWAP斜率±1，總分>=4偏多・買進方向、<=-4偏空・賣空方向、正負面向各>=2標訊號不一致不硬判；OBV/布林日線已移除計分。" +
+        "大盤濾網：加權指數漲跌幅±1、相對VWAP±1、開盤區間突破±1，總分>=2大盤偏多（方向分+2）、<=-2大盤偏空（方向分-2）、其餘中性不調整；逆勢標的標「逆勢」。" +
         "⚡急拉/急跌定義（1分線主要判讀，大單湧進、K線45度角以上上揚/下挫的量化）：近5根1分K總移動>=門檻（門檻=今日振幅%×0.18，夾在0.6%~1.5%間依振幅校正）、收盤斜率陡峭（>=門檻/5×0.8 %/分鐘）、5根中>=3根同向（或連>=3根）、近5分均量>=前20分均量1.5倍；或3分鐘極端版（3分移動>=門檻×0.75、連3根同向、量比>=1.8倍）。急拉偏多+3、急跌偏空-3；斜率放緩/量縮標動能減弱降為±1。急拉追高、急跌殺低風險高，量能衰竭時容易反轉，請自行判斷。無1分線資料時因子降權並註明。賣空（先賣後買）僅限可當沖賣出標的，需注意借券/融券與漲停限制。",
       ranked,
     };
