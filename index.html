@@ -77,6 +77,13 @@
                background:transparent; color:#e8edf5; border:0; border-bottom:1px solid rgba(255,255,255,.1);
                padding:9px 6px; font:inherit; cursor:pointer; text-align:left; min-height:44px;
                box-sizing:border-box; }
+  .sec-sort { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .sec-sort button { background:#111c2e; color:#c7d2e0; border:1px solid rgba(255,255,255,.2);
+                     border-radius:999px; padding:7px 12px; font:inherit; font-size:.82rem;
+                     cursor:pointer; min-height:36px; }
+  .sec-sort button[aria-pressed="true"] { background:#f59e0b; color:#111; font-weight:800; border-color:#f59e0b; }
+  .sec-cons-list { max-height:420px; overflow-y:auto; -webkit-overflow-scrolling:touch;
+                   border:1px solid rgba(255,255,255,.08); border-radius:8px; padding:0 4px; }
   .sec-note { color:#8fa3ba; font-size:.74rem; margin-top:6px; line-height:1.5; }
   body:not(.tab-large) .meta, body:not(.tab-large) .idx-row,
   body:not(.tab-large) .idx-status, body:not(.tab-large) .fut-box,
@@ -983,7 +990,7 @@ async function loadSectors() {
       });
     }
     document.getElementById("sec-note").textContent =
-      `${d.criteria || ""} ${d.source || ""}。${d.note || ""}點族群看代表成分股，點個股看技術分析。`;
+      `${d.criteria || ""} ${d.source || ""}。${d.note || ""}點族群看全部成分股（預設依成交金額大到小，可切換漲幅／成交量），點個股看技術分析。`;
   } catch (e) {
     if (!secData) document.getElementById("sec-summary").textContent = "載入失敗，60 秒後自動重試";
   }
@@ -997,11 +1004,43 @@ document.getElementById("sec-toggle").addEventListener("click", () => {
   b.textContent = d.hidden ? "展開 ▾" : "收合 ▴";
   b.setAttribute("aria-expanded", String(!d.hidden));
 });
+
+let secSortMode = "amount";
+const SEC_SORT_LABEL = { amount: "成交金額", change: "漲幅", lots: "成交量" };
+function renderSecCons(box, sec) {
+  const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+  const sg = (v) => (v > 0 ? "+" : "") + Number(v).toFixed(2);
+  const key = secSortMode === "change" ? "changePct" : secSortMode === "lots" ? "lots" : "amountYi";
+  const cons = [...(sec.constituents || [])].sort((a, b) => (b[key] || 0) - (a[key] || 0));
+  box.innerHTML =
+    `<div class="sec-state">${esc(sec.name)}全部成分股共 ${cons.length} 檔，依${SEC_SORT_LABEL[secSortMode]}大到小（清單可捲動）</div>` +
+    `<div class="sec-sort" role="group" aria-label="成分股排序">排序：` +
+    ["amount", "change", "lots"].map((m) =>
+      `<button type="button" data-secsort="${m}" aria-pressed="${secSortMode === m}">${SEC_SORT_LABEL[m]}</button>`).join("") +
+    `</div><div class="sec-cons-list">` +
+    cons.map((c) =>
+      `<button type="button" class="sec-stock" data-code="${esc(c.code)}" data-name="${esc(c.name)}" data-secname="${esc(sec.name)}">` +
+      `<span>${esc(c.code)} ${esc(c.name)}</span>` +
+      `<span class="${cls(c.changePct)}">${c.price} 元（${sg(c.changePct)}%）</span>` +
+      `<span>${c.amountYi} 億元｜${c.lots.toLocaleString()} 張</span></button>`).join("") +
+    `</div>`;
+}
 document.getElementById("sec-lists").addEventListener("click", (e) => {
+  const sortBtn = e.target.closest("[data-secsort]");
+  if (sortBtn) {
+    secSortMode = sortBtn.dataset.secsort;
+    const box = sortBtn.closest(".sec-cons");
+    const sec = [...(secData.inflow || []), ...(secData.outflow || [])]
+      .find((x) => box && box.id.endsWith("-" + x.code));
+    if (box && sec) renderSecCons(box, sec);
+    return;
+  }
   const stock = e.target.closest(".sec-stock[data-code]");
   if (stock) {
+    const box = stock.closest(".sec-cons");
     openStockTechnical(stock.dataset.code, stock.dataset.name,
-      { label: "族群・" + stock.dataset.secname, cls: "src-burst" });
+      { label: "族群・" + stock.dataset.secname, cls: "src-burst",
+        navBoxId: box ? box.id : "" });
     return;
   }
   const btn = e.target.closest(".sec-row[data-sec]");
@@ -1012,14 +1051,7 @@ document.getElementById("sec-lists").addEventListener("click", (e) => {
   const sec = [...(secData.inflow || []), ...(secData.outflow || [])]
     .find((x) => x.code === btn.dataset.sec);
   if (!sec) return;
-  const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
-  const sg = (v) => (v > 0 ? "+" : "") + Number(v).toFixed(2);
-  box.innerHTML = `<div class="sec-state">${esc(sec.name)}代表成分股（依成交金額）</div>` +
-    (sec.constituents || []).map((c) =>
-      `<button type="button" class="sec-stock" data-code="${esc(c.code)}" data-name="${esc(c.name)}" data-secname="${esc(sec.name)}">` +
-      `<span>${esc(c.code)} ${esc(c.name)}</span>` +
-      `<span class="${cls(c.changePct)}">${c.price} 元（${sg(c.changePct)}%）</span>` +
-      `<span>${c.lots.toLocaleString()} 張</span></button>`).join("");
+  renderSecCons(box, sec);
   box.hidden = false;
 });
 
@@ -2263,7 +2295,7 @@ function captureStockNav(code, source) {
   if (currentTab === "large" && document.querySelector(".idx-card[data-idx='" + code + "']"))
     return setStockNav(navFromDom("#idx-row .idx-card[data-idx]"), code);
   if (currentTab === "large" && label.startsWith("族群"))
-    return setStockNav(navFromDom("#sec-lists .sec-stock[data-code]"), code);
+    return setStockNav(navFromDom(source.navBoxId ? "#" + CSS.escape(source.navBoxId) + " .sec-stock[data-code]" : "#sec-lists .sec-stock[data-code]"), code);
   if (currentTab === "large") return setStockNav(navFromDom("#rows [data-code]"), code);
   if (currentTab === "watch") return setStockNav(navFromDom("#watch-rows [data-code]"), code);
   if (["obv", "lower", "upper"].includes(currentTab)) {
@@ -2685,11 +2717,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.8"></script>
+<script src="/kchart.js?v=2026-12-17.9"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.8";
+const APP_VERSION = "2026-12-17.9";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
