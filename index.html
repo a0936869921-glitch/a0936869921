@@ -38,6 +38,19 @@
   .idx-sub { font-size: .72rem; color: #8fa3ba; white-space: nowrap; overflow: hidden; }
   .idx-card .up { color: #ff5252; } .idx-card .down { color: #2ee66b; }
   .idx-status { color: #888; font-size: .82rem; margin-bottom: 12px; }
+  /* 首頁期貨資訊欄＋明日趨勢判讀（2026-12-17 使用者要求） */
+  .fut-box { background:#0d1420; border:1px solid rgba(128,128,128,.35); border-radius:12px;
+             padding:10px 12px; margin:0 0 12px; color:#e8edf5; cursor:pointer; }
+  .fut-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .fut-title { font-weight:800; font-size:1rem; }
+  .fut-state { color:#8fa3ba; font-size:.78rem; }
+  .fut-grid { display:grid; grid-template-columns:1fr 1fr; gap:4px 12px; margin-top:6px; font-size:.86rem; }
+  .fut-grid b { font-weight:700; }
+  .fut-box .up { color:#ff5252; } .fut-box .down { color:#2ee66b; }
+  .fut-outlook { margin-top:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,.14); font-size:.86rem; }
+  .fut-verdict { font-size:1.05rem; font-weight:800; }
+  .fut-factors { color:#c7d2e0; font-size:.8rem; margin-top:2px; line-height:1.55; }
+  .fut-note { color:#8fa3ba; font-size:.74rem; margin-top:4px; }
 
   .summary { font-weight: 600; margin-bottom: 12px; }
   /* 底部固定分頁列（2026-12-14 改版，像原生 App 點選切換） */
@@ -459,6 +472,12 @@
   <button type="button" class="idx-card" data-idx="TXFUT" data-name="台指近全"><div class="idx-name">台指近全</div><div class="idx-price">載入中…</div><div class="idx-chg"></div><div class="idx-sub">盤後資料</div></button>
 </div>
 <div class="idx-status" id="idx-status">指數載入中…點任一格看技術分析</div>
+<div class="fut-box" id="fut-box" role="button" tabindex="0" aria-label="期貨資訊，點看台指近全技術分析">
+  <div class="fut-head"><span class="fut-title">期貨資訊</span><span class="fut-state" id="fut-state">載入中…</span></div>
+  <div class="fut-grid" id="fut-grid"></div>
+  <div class="fut-outlook" id="fut-outlook"></div>
+  <div class="fut-note" id="fut-note"></div>
+</div>
 <div class="install-hint" id="install-hint" hidden>
   <span>想像 app 一樣打開？在 Safari 點「分享」→「加入主畫面」，之後從主畫面圖示打開就是全螢幕。</span>
   <button type="button" id="install-hint-close" aria-label="關閉提示">&times;</button>
@@ -788,6 +807,54 @@ async function loadIndices() {
 }
 loadIndices();
 setInterval(loadIndices, 30000);
+/* 首頁期貨資訊欄＋明日趨勢判讀：/api/futures，30秒更新，點欄位進台指近全技術分析 */
+async function loadFutures() {
+  const grid = document.getElementById("fut-grid");
+  try {
+    const r = await fetch("/api/futures");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    const f = d.futures || {};
+    const when = new Date(d.updatedAt).toLocaleTimeString("zh-TW", { hour12: false });
+    document.getElementById("fut-state").textContent =
+      `${d.sessionState}｜更新 ${when}｜點看技術分析`;
+    const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+    const sg = (v, dec) => v === null || v === undefined ? "無資料"
+      : (v > 0 ? "+" : "") + Number(v).toLocaleString("zh-TW",
+          { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 });
+    if (!f.available) {
+      grid.innerHTML = "<div>台指期資料未取得，30 秒後自動重試</div>";
+    } else {
+      const inst = d.institutional, pcr = d.pcRatio;
+      grid.innerHTML =
+        `<div>台指期近月 <b>${f.month}</b></div>` +
+        `<div><b class="${cls(f.change)}">${f.price.toLocaleString()}（${sg(f.change)}／${sg(f.changePct, 2)}%）</b></div>` +
+        `<div>最後時段 ${f.date} ${f.sessionLabel}</div>` +
+        `<div>結算日 ${f.settlementDate || "無資料"}${f.settlementDaysLeft !== null ? `（剩 ${f.settlementDaysLeft} 天）` : ""}</div>` +
+        `<div>期現價差 <b class="${cls(f.basis)}">${f.basis === null ? "無資料" : `${f.basisLabel} ${sg(f.basis, 2)} 點`}</b></div>` +
+        `<div>未平倉 ${f.openInterest === null ? "無資料" : f.openInterest.toLocaleString() + " 口"}（${f.openInterestDate || ""}）</div>` +
+        `<div>法人多空淨額 ${inst ? `<b class="${cls(inst.totalNetOi)}">${sg(inst.totalNetOi)} 口</b>（${inst.date}）` : "無資料"}</div>` +
+        `<div>外資淨額 ${inst && inst.foreign !== null ? `<b class="${cls(inst.foreign)}">${sg(inst.foreign)} 口</b>` : "無資料"}</div>` +
+        `<div>Put/Call 未平倉比 ${pcr && pcr.openInterestRatioPct !== null ? pcr.openInterestRatioPct + "%" : "無資料"}${pcr ? `（${pcr.date}）` : ""}</div>` +
+        `<div>成交量 ${f.volumeLots === null ? "無資料" : f.volumeLots.toLocaleString() + " 口"}</div>`;
+    }
+    const o = d.outlook || {};
+    const vcls = o.verdict === "偏多" ? "up" : o.verdict === "偏空" ? "down" : "";
+    document.getElementById("fut-outlook").innerHTML =
+      `<span class="fut-verdict">明日趨勢判讀：<span class="${vcls}">${esc(o.verdict || "中性")}</span></span>` +
+      `<div class="fut-factors">${(o.factors || []).map((x) =>
+        `${esc(x.label)}（${x.pts > 0 ? "+" : ""}${x.pts}）：${esc(x.detail)}`).join("<br>")}</div>`;
+    document.getElementById("fut-note").textContent = (o.note || "") + " " + (d.note || "");
+  } catch (e) {
+    document.getElementById("fut-state").textContent = "期貨資訊載入失敗，30 秒後自動重試";
+  }
+}
+loadFutures();
+setInterval(loadFutures, 30000);
+document.getElementById("fut-box").addEventListener("click", () => {
+  openStockTechnical("TXFUT", "台指近全", { label: "台指近全", cls: "src-obv" });
+});
+
 /* 訊號績效：signal_performance.json，每日14:30更新累積；樣本<30標樣本不足 */
 let perfLoaded = false;
 document.getElementById("perf-box").addEventListener("toggle", async (e) => {
@@ -2371,11 +2438,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-16.11"></script>
+<script src="/kchart.js?v=2026-12-17.1"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-16.11";
+const APP_VERSION = "2026-12-17.1";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
