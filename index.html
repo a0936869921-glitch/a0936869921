@@ -57,8 +57,30 @@
                 border-radius:999px; padding:4px 12px; font:inherit; font-size:.82rem; cursor:pointer; }
   .fut-tech-btn { margin-top:8px; width:100%; padding:10px; border-radius:10px; border:0;
                   background:#e65100; color:#fff; font:inherit; font-weight:800; cursor:pointer; }
+  /* 首頁族群資金流向（2026-12-17 使用者核准）：緊湊收合、展開看流入/流出與成分股 */
+  .sec-box { background:#0d1420; border:1px solid rgba(128,128,128,.35); border-radius:12px;
+             padding:10px 12px; margin:0 0 12px; color:#e8edf5; }
+  .sec-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .sec-title { font-weight:800; font-size:1rem; }
+  .sec-summary { font-weight:700; font-size:.92rem; }
+  .sec-box .up { color:#ff5252; } .sec-box .down { color:#2ee66b; }
+  .sec-state { color:#8fa3ba; font-size:.78rem; margin-top:4px; }
+  .sec-group-title { font-weight:800; margin:10px 0 4px; font-size:.92rem; }
+  .sec-row { display:flex; width:100%; justify-content:space-between; align-items:center; gap:8px;
+             background:#111c2e; color:#e8edf5; border:1px solid rgba(255,255,255,.12);
+             border-radius:10px; padding:9px 10px; margin:4px 0; font:inherit; cursor:pointer;
+             text-align:left; min-height:44px; box-sizing:border-box; }
+  .sec-row .sec-name { font-weight:800; white-space:nowrap; }
+  .sec-row .sec-nums { font-size:.8rem; color:#c7d2e0; text-align:right; line-height:1.45; }
+  .sec-cons { margin:2px 0 8px 8px; }
+  .sec-stock { display:flex; width:100%; justify-content:space-between; gap:8px;
+               background:transparent; color:#e8edf5; border:0; border-bottom:1px solid rgba(255,255,255,.1);
+               padding:9px 6px; font:inherit; cursor:pointer; text-align:left; min-height:44px;
+               box-sizing:border-box; }
+  .sec-note { color:#8fa3ba; font-size:.74rem; margin-top:6px; line-height:1.5; }
   body:not(.tab-large) .meta, body:not(.tab-large) .idx-row,
-  body:not(.tab-large) .idx-status, body:not(.tab-large) .fut-box { display:none; }
+  body:not(.tab-large) .idx-status, body:not(.tab-large) .fut-box,
+  body:not(.tab-large) .sec-box { display:none; }
   body.tech-view .lookup-wrap { display:none; }
 
   .summary { font-weight: 600; margin-bottom: 12px; }
@@ -506,6 +528,14 @@
     <button type="button" class="fut-tech-btn" id="fut-tech">看台指近全技術分析</button>
   </div>
 </div>
+<div class="sec-box" id="sec-box">
+  <div class="sec-head"><span class="sec-title">族群資金流向</span><span class="sec-summary" id="sec-summary">載入中…</span><button type="button" class="fut-toggle" id="sec-toggle" aria-expanded="false">展開 ▾</button></div>
+  <div id="sec-detail" hidden>
+    <div class="sec-state" id="sec-state"></div>
+    <div id="sec-lists"></div>
+    <div class="sec-note" id="sec-note"></div>
+  </div>
+</div>
 <div class="install-hint" id="install-hint" hidden>
   <span>想像 app 一樣打開？在 Safari 點「分享」→「加入主畫面」，之後從主畫面圖示打開就是全螢幕。</span>
   <button type="button" id="install-hint-close" aria-label="關閉提示">&times;</button>
@@ -891,6 +921,79 @@ document.getElementById("fut-toggle").addEventListener("click", () => {
 });
 document.getElementById("fut-tech").addEventListener("click", () => {
   openStockTechnical("TXFUT", "台指近全", { label: "期貨資訊", cls: "src-obv" });
+});
+
+/* 首頁族群資金流向：/api/sectors，60秒更新，預設收合；點族群看成分股，點個股進技術分析 */
+let secData = null;
+async function loadSectors() {
+  try {
+    const r = await fetch("/api/sectors");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    secData = d;
+    const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+    const sg = (v, dec) => v === null || v === undefined ? "無資料"
+      : (v > 0 ? "+" : "") + Number(v).toFixed(dec === undefined ? 2 : dec);
+    const topIn = (d.inflow || [])[0], topOut = (d.outflow || [])[0];
+    document.getElementById("sec-summary").innerHTML = topIn
+      ? `流入 <span class="${cls(topIn.changePct)}">${esc(topIn.name)} ${sg(topIn.changePct)}%</span>` +
+        (topOut ? `｜流出 <span class="${cls(topOut.changePct)}">${esc(topOut.name)} ${sg(topOut.changePct)}%</span>` : "")
+      : "資料未取得";
+    document.getElementById("sec-state").textContent =
+      `${d.marketStatus}｜資料 ${d.dataDate || ""} ${d.dataTime || ""}｜全市場估算成交 ${d.totalAmountYi} 億元` +
+      `｜檢查 ${d.quoted}/${d.universe} 檔${d.missing ? `，缺漏 ${d.missing} 檔` : ""}` +
+      (d.stopped ? "｜來源限流已停止抓取，顯示已取得資料" : "");
+    const row = (x, kind) =>
+      `<button type="button" class="sec-row" data-sec="${esc(x.code)}" data-kind="${kind}">` +
+      `<span class="sec-name">${esc(x.name)}</span>` +
+      `<span class="sec-nums"><b class="${cls(x.changePct)}">${sg(x.changePct)}%</b>` +
+      `｜占比 ${x.sharePct}%（${x.shareDeltaPp === null ? "變化無資料" : sg(x.shareDeltaPp) + "百分點"}）<br>` +
+      `成交 ${x.amountYi} 億元｜漲 ${x.adv}／跌 ${x.dec}／平 ${x.flat}（共 ${x.count} 檔）▾</span></button>` +
+      `<div class="sec-cons" id="sec-cons-${kind}-${esc(x.code)}" hidden></div>`;
+    document.getElementById("sec-lists").innerHTML =
+      `<div class="sec-group-title up">資金流入前 5</div>` +
+      (d.inflow || []).map((x) => row(x, "in")).join("") +
+      `<div class="sec-group-title down">資金流出前 5</div>` +
+      (d.outflow || []).map((x) => row(x, "out")).join("");
+    document.getElementById("sec-note").textContent =
+      `${d.criteria || ""} ${d.source || ""}。${d.note || ""}點族群看代表成分股，點個股看技術分析。`;
+  } catch (e) {
+    if (!secData) document.getElementById("sec-summary").textContent = "載入失敗，60 秒後自動重試";
+  }
+}
+loadSectors();
+setInterval(loadSectors, 60000);
+document.getElementById("sec-toggle").addEventListener("click", () => {
+  const d = document.getElementById("sec-detail");
+  d.hidden = !d.hidden;
+  const b = document.getElementById("sec-toggle");
+  b.textContent = d.hidden ? "展開 ▾" : "收合 ▴";
+  b.setAttribute("aria-expanded", String(!d.hidden));
+});
+document.getElementById("sec-lists").addEventListener("click", (e) => {
+  const stock = e.target.closest(".sec-stock[data-code]");
+  if (stock) {
+    openStockTechnical(stock.dataset.code, stock.dataset.name,
+      { label: "族群・" + stock.dataset.secname, cls: "src-burst" });
+    return;
+  }
+  const btn = e.target.closest(".sec-row[data-sec]");
+  if (!btn || !secData) return;
+  const box = document.getElementById(`sec-cons-${btn.dataset.kind}-${btn.dataset.sec}`);
+  if (!box) return;
+  if (!box.hidden) { box.hidden = true; return; }
+  const sec = [...(secData.inflow || []), ...(secData.outflow || [])]
+    .find((x) => x.code === btn.dataset.sec);
+  if (!sec) return;
+  const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
+  const sg = (v) => (v > 0 ? "+" : "") + Number(v).toFixed(2);
+  box.innerHTML = `<div class="sec-state">${esc(sec.name)}代表成分股（依成交金額）</div>` +
+    (sec.constituents || []).map((c) =>
+      `<button type="button" class="sec-stock" data-code="${esc(c.code)}" data-name="${esc(c.name)}" data-secname="${esc(sec.name)}">` +
+      `<span>${esc(c.code)} ${esc(c.name)}</span>` +
+      `<span class="${cls(c.changePct)}">${c.price} 元（${sg(c.changePct)}%）</span>` +
+      `<span>${c.lots.toLocaleString()} 張</span></button>`).join("");
+  box.hidden = false;
 });
 
 /* 訊號績效：signal_performance.json，每日14:30更新累積；樣本<30標樣本不足 */
@@ -2132,6 +2235,8 @@ function captureStockNav(code, source) {
   if (currentTab === "large" && label === "期貨資訊") return setStockNav([{ code, name: "台指近全" }], code);
   if (currentTab === "large" && document.querySelector(".idx-card[data-idx='" + code + "']"))
     return setStockNav(navFromDom("#idx-row .idx-card[data-idx]"), code);
+  if (currentTab === "large" && label.startsWith("族群"))
+    return setStockNav(navFromDom("#sec-lists .sec-stock[data-code]"), code);
   if (currentTab === "large") return setStockNav(navFromDom("#rows [data-code]"), code);
   if (currentTab === "watch") return setStockNav(navFromDom("#watch-rows [data-code]"), code);
   if (["obv", "lower", "upper"].includes(currentTab)) {
@@ -2553,11 +2658,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.5"></script>
+<script src="/kchart.js?v=2026-12-17.6"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.5";
+const APP_VERSION = "2026-12-17.6";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
