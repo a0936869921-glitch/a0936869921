@@ -555,37 +555,39 @@
 
 <section id="panel-large">
   <details id="large-conditions" style="background:#0d1420;color:#dbe7f5;border:1px solid #26364d;border-radius:12px;padding:10px 12px;margin:8px 0">
-    <summary style="font-weight:700;cursor:pointer">大單條件（目前設定，點開看，要改告訴小秘書）</summary>
+    <summary style="font-weight:700;cursor:pointer">潛力股條件（目前設定，點開看，要改告訴小秘書）</summary>
     <ul style="margin:8px 0 2px;padding-left:20px;line-height:1.7;font-size:14px">
-      <li>監控範圍：38 檔權值／熱門股</li>
-      <li>排除：ETF、銀行／金控股（金融股全排除）</li>
-      <li>市值門檻：市值超過 100 億元才編入</li>
-      <li>價格分三類：300元以下／300-800元／800元以上（依當下價格自動換類）</li>
-      <li>候選觸發：最新一筆成交 ≥300 張，或 5 分鐘累積成交量增加 ≥300 張</li>
-      <li>真大單確認：用 Fugle 逐筆確認單筆 ≥300 張才算真大單，未確認只報總量增加</li>
-      <li>檢查頻率：交易日 09:00-13:30 每 5 分鐘檢查一次（13:30 集合競價不算）</li>
-      <li>聊天回報：目前暫停中，你說恢復才開；首頁列表照常更新</li>
+      <li>掃描範圍：全上市櫃普通股（ETF、存託憑證不列；金融股列入並標「金融」）</li>
+      <li>列入條件：本週累積成交量 &gt; 上週總成交量 2.5 倍</li>
+      <li>本週量＝本週已收盤日官方量＋今日即時累積量（盤中估算）；上週量＝上週一至五官方量總和</li>
+      <li>分兩區：趨勢向上／趨勢向下（現價 vs 20日均線、週漲跌、近5日 OBV 方向三項多數決）</li>
+      <li>每區再分價格三類：300元以下／300-800元／800元以上（依當下價格歸類）</li>
+      <li>上週量小於 500 張標「低基期」，倍數容易放大，請看張數一起判斷</li>
+      <li>每 60 秒更新；聊天大單回報維持暫停，你說恢復才開</li>
     </ul>
   </details>
-  <div class="summary" id="summary">載入中…</div>
-  <div class="list-filters" id="large-groups" role="tablist" aria-label="大單價格分類">
-    <button type="button" data-group="300元以下" class="active">300元以下</button>
-    <button type="button" data-group="300-800元">300-800元</button>
-    <button type="button" data-group="800元以上">800元以上</button>
+  <div class="summary" id="summary">潛力股載入中…（全個股掃描週量，第一次較久）</div>
+  <div class="list-filters" id="large-groups" role="tablist" aria-label="潛力股趨勢分類">
+    <button type="button" data-group="up" class="active">趨勢向上</button>
+    <button type="button" data-group="down">趨勢向下</button>
+  </div>
+  <div class="list-filters" id="large-price-groups" role="tablist" aria-label="潛力股價格分類">
+    <button type="button" data-price="全部" class="active">全部</button>
+    <button type="button" data-price="300元以下">300元以下</button>
+    <button type="button" data-price="300-800元">300-800元</button>
+    <button type="button" data-price="800元以上">800元以上</button>
   </div>
   <div class="wrap" id="large-wrap">
   <table>
     <thead><tr>
-      <th>代號／名稱</th><th>時間</th><th>價格</th><th>漲跌</th><th>漲跌幅</th>
-      <th>總量（張）</th><th>最新一筆（張）</th><th>市值（億元）</th>
+      <th>代號／名稱</th><th>價格（元）</th><th>漲跌幅</th>
+      <th>本週量（張）</th><th>上週量（張）</th><th>倍數（倍）</th><th>市值（億元）</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
   </div>
-  <div class="notes">
-    <p>依當下價格分三類：300元以下／300-800元／800元以上，價格跨界會自動換類；市值超過 100 億元才編入，銀行/金控股已排除。點任一檔股票看技術分析，返回會回到原本分類與位置。</p>
-    <p>限制說明：這是「最新一筆」取樣監控，兩次更新之間的大單可能漏掉，不等於完整逐筆。</p>
-    <p>13:30 收盤集合競價的成交量是集合撮合量，不是單筆大單，已排除不列入。</p>
+  <div class="notes" id="large-notes">
+    <p>潛力股：本週累積量大於上週總量 2.5 倍列入，分趨勢向上／向下，每區再分 300元以下／300-800元／800元以上。點任一檔看技術分析，返回回到原本趨勢、價格分類與位置。</p>
     <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
   </div>
 </section>
@@ -797,32 +799,42 @@ function restoreScroll(state) {
   }
   if (window.scrollY !== state.y) window.scrollTo(0, state.y);
 }
-let largeGroup = "300元以下";
-let returnLargeGroup = "300元以下";
+let largeGroup = "up";
+let returnLargeGroup = "up";
+let largePriceGroup = "全部";
+let returnLargePriceGroup = "全部";
 let lastQuotesData = null;
+const LARGE_GROUP_LABEL = { up: "趨勢向上", down: "趨勢向下" };
 function renderLargeRows(data) {
-  const rows = (data.quotes || []).filter((q) => q.priceGroup === largeGroup);
+  const all = data[largeGroup] || [];
+  const rows = largePriceGroup === "全部" ? all
+    : all.filter((q) => q.priceGroup === largePriceGroup);
   document.querySelectorAll("#large-groups button").forEach((b) => {
     const g = b.dataset.group;
-    const n = data.priceGroups ? data.priceGroups[g] : (data.quotes || []).filter((q) => q.priceGroup === g).length;
-    b.textContent = `${g}（${n ?? 0}檔）`;
+    b.textContent = `${LARGE_GROUP_LABEL[g]}（${(data[g] || []).length}檔）`;
     b.classList.toggle("active", g === largeGroup);
+  });
+  document.querySelectorAll("#large-price-groups button").forEach((b) => {
+    const g = b.dataset.price;
+    const n = g === "全部" ? all.length
+      : all.filter((q) => q.priceGroup === g).length;
+    b.textContent = `${g}（${n}檔）`;
+    b.classList.toggle("active", g === largePriceGroup);
   });
   const scrollState = captureScroll();
   document.getElementById("rows").innerHTML = rows.length ? rows.map((q) => {
-      const cls = q.change > 0 ? "up" : q.change < 0 ? "down" : "";
-      const sign = q.change > 0 ? "+" : "";
-      return `<tr class="clickable${q.isLarge ? " large" : ""}" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">
-        <td>${esc(q.code)} ${esc(q.name)}${q.isLarge ? '<span class="badge">大單</span>' : ""}${q.source === "yahoo" ? '<span class="badge obv">備援</span>' : ""}</td>
-        <td>${esc(q.time || "—")}</td>
+      const cls = q.changePct > 0 ? "up" : q.changePct < 0 ? "down" : "";
+      const sign = q.changePct > 0 ? "+" : "";
+      return `<tr class="clickable" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">
+        <td>${esc(q.code)} ${esc(q.name)}${q.isFinancial ? '<span class="badge obv">金融</span>' : ""}${q.lowBase ? '<span class="badge">低基期</span>' : ""}<br><small>${esc((q.factors || []).join("／"))}</small></td>
         <td>${fmt(q.price)}</td>
-        <td class="${cls}">${q.change === null ? "—" : sign + q.change}</td>
-        <td class="${cls}">${q.changePct === null ? "—" : sign + q.changePct + "%"}</td>
-        <td>${fmt(q.totalLots)}</td>
-        <td>${q.lastLots === null ? "—（備援）" : fmt(q.lastLots)}${q.isCloseAuction ? "（收盤集合）" : ""}</td>
-        <td>${q.marketCapYi === null || q.marketCapYi === undefined ? "—" : fmt(Math.round(q.marketCapYi))}</td>
+        <td class="${cls}">${q.changePct === null || q.changePct === undefined ? "—" : sign + q.changePct + "%"}</td>
+        <td>${fmt(q.thisWeekLots)}</td>
+        <td>${fmt(q.lastWeekLots)}</td>
+        <td>${q.multiple}倍</td>
+        <td>${q.marketCapYi === null || q.marketCapYi === undefined ? "—" : fmt(q.marketCapYi)}</td>
       </tr>`;
-    }).join("") : `<tr><td colspan="8">此價格分類目前無股票</td></tr>`;
+    }).join("") : `<tr><td colspan="7">此趨勢／價格分類目前無股票</td></tr>`;
   restoreScroll(scrollState);
 }
 document.getElementById("large-groups").addEventListener("click", (e) => {
@@ -831,22 +843,36 @@ document.getElementById("large-groups").addEventListener("click", (e) => {
   largeGroup = btn.dataset.group;
   if (lastQuotesData) renderLargeRows(lastQuotesData);
 });
+document.getElementById("large-price-groups").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-price]");
+  if (!btn) return;
+  largePriceGroup = btn.dataset.price;
+  if (lastQuotesData) renderLargeRows(lastQuotesData);
+});
 async function load() {
   const summary = document.getElementById("summary");
+  if (lastQuotesData && typeof userBusy === "function" && userBusy()) {
+    setTimeout(load, 3000); return;
+  }
   try {
-    const r = await fetch("/api/quotes");
+    const r = await fetch("/api/potential");
     if (!r.ok) throw new Error("HTTP " + r.status);
     const data = await r.json();
     const when = new Date(data.updatedAt).toLocaleString("zh-TW", { hour12: false });
     summary.textContent =
-      `更新時間 ${when}｜共 ${data.count} 檔（市值>100億元）｜目前大單 ${data.largeCount} 檔｜${largeGroup}` +
-      (data.fallback && data.fallback.used
-        ? `｜Yahoo 備援 ${data.sourceCounts.yahoo} 檔（備援無最新一筆張數，該檔不判大單）`
-        : "");
+      `潛力股｜更新 ${when}｜本週 ${data.weekRange}（已過 ${data.elapsedDays} 個交易日，盤中估算）` +
+      `｜趨勢向上 ${data.counts.up} 檔／趨勢向下 ${data.counts.down} 檔` +
+      `｜檢查 ${fmt(data.quoted)}／${fmt(data.universe)} 檔` +
+      (data.missing ? `｜缺漏 ${data.missing} 檔` : "") +
+      (data.stopped ? "｜即時來源限流，部分資料可能舊" : "");
     lastQuotesData = data;
     renderLargeRows(data);
+    const notes = document.getElementById("large-notes");
+    if (notes) notes.innerHTML =
+      `<p>${esc(data.criteria || "")}</p><p>來源：${esc(data.source || "")}。${esc(data.note || "")}</p>`;
   } catch (e) {
-    summary.innerHTML = `<span class="error">載入失敗：${esc(e.message)}，30 秒後自動重試。</span>`;
+    if (!lastQuotesData)
+      summary.innerHTML = `<span class="error">潛力股載入失敗：${esc(e.message)}，60 秒後自動重試。</span>`;
   }
 }
 let currentTab = "large";
@@ -1097,7 +1123,7 @@ document.getElementById("idx-row").addEventListener("click", (e) => {
     { label: card.dataset.name.replace(/（\d+）/, ""), cls: "src-obv" });
 });
 
-setInterval(() => { if (currentTab === "large") load(); }, 30000);
+setInterval(() => { if (currentTab === "large") load(); }, 60000);
 
 /* OBV / 布林通道盤後篩選 */
 let indicators = null;
@@ -2270,7 +2296,7 @@ function computeStockSource() {
   if (trend[currentTab]) return { label: trend[currentTab][0], cls: trend[currentTab][1] };
   if (currentTab === "dmi") return { label: "DMI-" + (DMI_LABELS[dmiSubtab] || "DMI"),
     cls: dmiSubtab.includes("golden") ? "src-golden" : "src-death" };
-  if (currentTab === "large") return { label: "大單・" + largeGroup, cls: "src-burst" };
+  if (currentTab === "large") return { label: "潛力股・" + LARGE_GROUP_LABEL[largeGroup] + "・" + largePriceGroup, cls: "src-burst" };
   if (currentTab === "watch") return { label: "自選", cls: "" };
   if (currentTab === "daytrade") return { label: "單沖", cls: "src-burst" };
   if (currentTab === "list") return { label: "列表", cls: "" };
@@ -2349,6 +2375,7 @@ function openStockTechnical(code, name, source) {
   returnScrollY = window.scrollY;
   returnHistoryDate = indHistoryDate;
   returnLargeGroup = largeGroup;
+  returnLargePriceGroup = largePriceGroup;
   const originTab = returnTab;
   activateTab("lookup", false);
   document.body.classList.add("tech-view");
@@ -2453,6 +2480,7 @@ document.getElementById("lookup-result").addEventListener("click", (e) => {
   const y = returnScrollY;
   indHistoryDate = returnHistoryDate;
   largeGroup = returnLargeGroup;
+  largePriceGroup = returnLargePriceGroup;
   if (lastQuotesData) renderLargeRows(lastQuotesData);
   const dateSel = document.getElementById("ind-date-select");
   if (dateSel) dateSel.value = indHistoryDate;
@@ -2729,11 +2757,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.11"></script>
+<script src="/kchart.js?v=2026-12-17.12"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.11";
+const APP_VERSION = "2026-12-17.12";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
