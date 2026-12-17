@@ -57,7 +57,7 @@
                 border-radius:999px; padding:4px 12px; font:inherit; font-size:.82rem; cursor:pointer; }
   .fut-tech-btn { margin-top:8px; width:100%; padding:10px; border-radius:10px; border:0;
                   background:#e65100; color:#fff; font:inherit; font-weight:800; cursor:pointer; }
-  /* 首頁族群資金流向（2026-12-17 使用者核准）：緊湊收合、展開看流入/流出與成分股 */
+  /* 趨勢分析族群資金流向（2026-12-17 移至 OBV 前）：緊湊收合、展開看流入/流出與成分股 */
   .sec-box { background:#0d1420; border:1px solid rgba(128,128,128,.35); border-radius:12px;
              padding:10px 12px; margin:0 0 12px; color:#e8edf5; }
   .sec-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
@@ -86,8 +86,7 @@
                    border:1px solid rgba(255,255,255,.08); border-radius:8px; padding:0 4px; }
   .sec-note { color:#8fa3ba; font-size:.74rem; margin-top:6px; line-height:1.5; }
   body:not(.tab-large) .meta, body:not(.tab-large) .idx-row,
-  body:not(.tab-large) .idx-status, body:not(.tab-large) .fut-box,
-  body:not(.tab-large) .sec-box { display:none; }
+  body:not(.tab-large) .idx-status, body:not(.tab-large) .fut-box { display:none; }
   body.tech-view .lookup-wrap { display:none; }
 
   .summary { font-weight: 600; margin-bottom: 12px; }
@@ -535,14 +534,6 @@
     <button type="button" class="fut-tech-btn" id="fut-tech">看台指近全技術分析</button>
   </div>
 </div>
-<div class="sec-box" id="sec-box">
-  <div class="sec-head"><span class="sec-title">族群資金流向</span><span class="sec-summary" id="sec-summary">載入中…</span><button type="button" class="fut-toggle" id="sec-toggle" aria-expanded="false">展開 ▾</button></div>
-  <div id="sec-detail" hidden>
-    <div class="sec-state" id="sec-state"></div>
-    <div id="sec-lists"></div>
-    <div class="sec-note" id="sec-note"></div>
-  </div>
-</div>
 <div class="install-hint" id="install-hint" hidden>
   <span>想像 app 一樣打開？在 Safari 點「分享」→「加入主畫面」，之後從主畫面圖示打開就是全螢幕。</span>
   <button type="button" id="install-hint-close" aria-label="關閉提示">&times;</button>
@@ -700,6 +691,14 @@
 </section>
 
 <section id="panel-trendbar" hidden>
+<div class="sec-box" id="sec-box">
+  <div class="sec-head"><span class="sec-title">族群資金流向</span><span class="sec-summary" id="sec-summary">載入中…</span><button type="button" class="fut-toggle" id="sec-toggle" aria-expanded="false">展開 ▾</button></div>
+  <div id="sec-detail" hidden>
+    <div class="sec-state" id="sec-state"></div>
+    <div id="sec-lists"></div>
+    <div class="sec-note" id="sec-note"></div>
+  </div>
+</div>
   <div class="list-filters" id="trend-subtabs" role="tablist" aria-label="趨勢分析分類">
     <button type="button" data-trend="obv" class="active">OBV</button>
     <button type="button" data-trend="lower">布林下</button>
@@ -937,7 +936,7 @@ document.getElementById("fut-tech").addEventListener("click", () => {
   openStockTechnical("TXFUT", "台指近全", { label: "期貨資訊", cls: "src-obv" });
 });
 
-/* 首頁族群資金流向：/api/sectors，60秒更新，預設收合；點族群看成分股，點個股進技術分析 */
+/* 趨勢分析族群資金流向（OBV 前）：/api/sectors，60秒更新，預設收合；點族群看成分股，點個股進技術分析 */
 let secData = null;
 async function loadSectors() {
   if (userBusy() && secData) { setTimeout(loadSectors, 3000); return; }
@@ -2294,7 +2293,7 @@ function captureStockNav(code, source) {
   if (currentTab === "large" && label === "期貨資訊") return setStockNav([{ code, name: "台指近全" }], code);
   if (currentTab === "large" && document.querySelector(".idx-card[data-idx='" + code + "']"))
     return setStockNav(navFromDom("#idx-row .idx-card[data-idx]"), code);
-  if (currentTab === "large" && label.startsWith("族群"))
+  if (TREND_SUBS.includes(currentTab) && label.startsWith("族群"))
     return setStockNav(navFromDom(source.navBoxId ? "#" + CSS.escape(source.navBoxId) + " .sec-stock[data-code]" : "#sec-lists .sec-stock[data-code]"), code);
   if (currentTab === "large") return setStockNav(navFromDom("#rows [data-code]"), code);
   if (currentTab === "watch") return setStockNav(navFromDom("#watch-rows [data-code]"), code);
@@ -2317,7 +2316,7 @@ function gotoStockNav(delta) {
   if (!target) return;
   stockNavIndex += delta;
   if (typeof setKChartEntryMode === "function")
-    setKChartEntryMode(returnTab === "obv" ? "obv" : null);
+    setKChartEntryMode(returnTab === "obv" && !(stockSource.label || "").startsWith("族群") ? "obv" : null);
   pendingDmiNote = returnTab === "dmi" ? buildDmiNote(target.code) : "";
   lookupInput.value = target.name ? `${target.code} ${target.name}` : target.code;
   lookupClear.hidden = false;
@@ -2329,7 +2328,7 @@ function openStockTechnical(code, name, source) {
   captureStockNav(code, stockSource);
   /* 只有 OBV 名單入口第三格強制 OBV，其餘入口照齒輪設定（2026-12-17） */
   if (typeof setKChartEntryMode === "function")
-    setKChartEntryMode(currentTab === "obv" ? "obv" : null);
+    setKChartEntryMode(currentTab === "obv" && !stockSource.label.startsWith("族群") ? "obv" : null);
   if (currentTab !== "dmi") {
     pendingDmiNote = "";
   }
@@ -2717,11 +2716,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.9"></script>
+<script src="/kchart.js?v=2026-12-17.10"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.9";
+const APP_VERSION = "2026-12-17.10";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
