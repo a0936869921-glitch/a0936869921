@@ -541,7 +541,7 @@
 <div class="alert-banner" id="alert-banner" hidden></div>
 
 <nav class="tabs" id="tabs" aria-label="主要分頁">
-  <button type="button" data-tab="large" class="active" aria-label="大單監控" title="大單監控"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><span>大單</span></button>
+  <button type="button" data-tab="large" class="active" aria-label="首頁" title="首頁"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l9 8h-3v9h-4v-6H10v6H6v-9H3z"/></svg><span>首頁</span></button>
   <button type="button" data-tab="watch" aria-label="自選" title="自選"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.7l-5.4 2.9 1.1-6L3.2 9.4l6.1-.8z"/></svg><span>自選</span></button>
   <button type="button" data-tab="trend" aria-label="趨勢分析（OBV／布林／DMI）" title="趨勢分析"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>趨勢分析</span></button>
   <button type="button" data-tab="daytrade" aria-label="單沖標的與當沖推薦" title="單沖標的與當沖推薦"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span>單沖</span></button>
@@ -554,6 +554,19 @@
        autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" hidden>
 
 <section id="panel-large">
+  <details id="large-conditions" style="background:#0d1420;color:#dbe7f5;border:1px solid #26364d;border-radius:12px;padding:10px 12px;margin:8px 0">
+    <summary style="font-weight:700;cursor:pointer">大單條件（目前設定，點開看，要改告訴小秘書）</summary>
+    <ul style="margin:8px 0 2px;padding-left:20px;line-height:1.7;font-size:14px">
+      <li>監控範圍：38 檔權值／熱門股</li>
+      <li>排除：ETF、銀行／金控股（金融股全排除）</li>
+      <li>市值門檻：市值超過 100 億元才編入</li>
+      <li>價格分三類：300元以下／300-800元／800元以上（依當下價格自動換類）</li>
+      <li>候選觸發：最新一筆成交 ≥300 張，或 5 分鐘累積成交量增加 ≥300 張</li>
+      <li>真大單確認：用 Fugle 逐筆確認單筆 ≥300 張才算真大單，未確認只報總量增加</li>
+      <li>檢查頻率：交易日 09:00-13:30 每 5 分鐘檢查一次（13:30 集合競價不算）</li>
+      <li>聊天回報：目前暫停中，你說恢復才開；首頁列表照常更新</li>
+    </ul>
+  </details>
   <div class="summary" id="summary">載入中…</div>
   <div class="list-filters" id="large-groups" role="tablist" aria-label="大單價格分類">
     <button type="button" data-group="300元以下" class="active">300元以下</button>
@@ -2716,11 +2729,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.10"></script>
+<script src="/kchart.js?v=2026-12-17.11"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.10";
+const APP_VERSION = "2026-12-17.11";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
