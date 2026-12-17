@@ -384,14 +384,49 @@ function bindStockInfoEvents(){
       const vc=document.getElementById("k-view-count");
       if(vc)vc.textContent=kView;
     };
+    /* 拖曳動畫迴圈：以時間為準平滑（不照 pointermove 事件次數，
+       手指微抖/事件頻率不一不會忽大忽小）；整數根數與結束位置加
+       緩衝帶，跨過 0.8 才換，避免在兩個整數間來回跳。
+       平移倍率 1.6 倍跟手加快（使用者 2026-12-17）。 */
+    const startDragAnim=p=>{
+      const step=ts=>{
+        if(kPointer!==p||!p.drag)return;
+        const dt=p.lastFrameT?Math.min(50,ts-p.lastFrameT):16;
+        p.lastFrameT=ts;
+        const aV=1-Math.exp(-dt/150),aS=1-Math.exp(-dt/55);
+        p.smoothView+=(p.targetView-p.smoothView)*aV;
+        p.smoothShift+=(p.targetShift-p.smoothShift)*aS;
+        let newView=Math.max(K_VIEW_MIN,Math.min(K_VIEW_MAX,Math.round(p.smoothView)));
+        if(newView!==kView&&Math.abs(p.smoothView-kView)<0.8)newView=kView;
+        const center=p.center-p.smoothShift;
+        const fracEnd=center+newView/2;
+        const curEnd=kEnd===null?kCandles.length:kEnd;
+        let newEnd=Math.round(fracEnd);
+        if(newEnd!==curEnd&&Math.abs(fracEnd-curEnd)<0.8)newEnd=curEnd;
+        const minEnd=Math.min(newView,kCandles.length);
+        newEnd=Math.max(minEnd,Math.min(kCandles.length,newEnd));
+        if(newView!==kView||newEnd!==curEnd){
+          kView=newView;
+          kEnd=newEnd>=kCandles.length?null:newEnd;
+          setDragMode(true);
+          updateKCrosshair();
+        }
+        const settled=Math.abs(p.targetView-p.smoothView)<0.02&&
+                      Math.abs(p.targetShift-p.smoothShift)<0.02;
+        if(p.released&&settled){kPointer=null;setDragMode(false);return;}
+        p.animId=requestAnimationFrame(step);
+      };
+      p.animId=requestAnimationFrame(step);
+    };
     wrap.addEventListener("pointerdown",e=>{
       if(e.target.closest(".k-step"))return; /* 箭頭/日期列不觸發十字線 */
       e.preventDefault();
       const{start,end}=kVisibleRange();
       kPointer={startX:e.clientX,startY:e.clientY,lastY:e.clientY,startT:Date.now(),
-                moved:false,drag:false,scrolling:false,timer:null,
+                moved:false,drag:false,scrolling:false,timer:null,released:false,
                 startEnd:end,count:end-start,startView:kView,startScrollY:window.scrollY,
-                smoothView:kView,smoothShift:0,rafPending:false,
+                smoothView:kView,smoothShift:0,targetView:kView,targetShift:0,
+                lastClientX:e.clientX,lastFrameT:0,animId:null,
                 center:start+(end-start)/2};
       if(wrap.setPointerCapture&&e.pointerId!==undefined){
         try{wrap.setPointerCapture(e.pointerId);}catch(_){}}
@@ -404,13 +439,16 @@ function bindStockInfoEvents(){
         kPointer.startY=kPointer.lastY;
         const r=kVisibleRange();
         kPointer.startEnd=r.end;kPointer.count=r.end-r.start;
-        kPointer.startView=kView;kPointer.smoothView=kView;kPointer.smoothShift=0;kPointer.center=r.start+(r.end-r.start)/2;
+        kPointer.startView=kView;kPointer.smoothView=kView;kPointer.smoothShift=0;
+        kPointer.targetView=kView;kPointer.targetShift=0;kPointer.lastFrameT=0;
+        kPointer.center=r.start+(r.end-r.start)/2;
         setDragMode(true);
+        startDragAnim(kPointer);
         if(navigator.vibrate)navigator.vibrate(15);
       },500);
     });
     wrap.addEventListener("pointermove",e=>{
-      if(!kPointer)return;
+      if(!kPointer||kPointer.released)return;
       kPointer.lastX=e.clientX;
       const dx=e.clientX-kPointer.startX,dy=e.clientY-kPointer.startY;
       if(!kPointer.drag){
@@ -430,32 +468,16 @@ function bindStockInfoEvents(){
         if(kPointer.moved){kCross=idxFromEvent(e);updateKCrosshair();}
         return;
       }
-      /* 拖曳模式：左右平移＋上下縮放同時進行，兩軸都平滑
-         （低通濾波＋溫和縮放率＋rAF 節流重繪），避免忽大忽小跳變 */
+      /* 拖曳模式：只更新目標值，實際平移/縮放由動畫迴圈以時間平滑；
+         左右平移 1.6 倍加快，上下縮放率更溫和（dy/380） */
       e.preventDefault();
       kPointer.moved=true;
+      kPointer.lastClientX=e.clientX;
       const rect=wrap.getBoundingClientRect();
       const plotW=Math.max(1,rect.width-K_PAD_L-K_PAD_R);
-      const targetView=Math.max(K_VIEW_MIN,Math.min(K_VIEW_MAX,
-        kPointer.startView*Math.exp(dy/300)));
-      const targetShift=dx*kPointer.count/plotW;
-      kPointer.smoothView+=(targetView-kPointer.smoothView)*0.35;
-      kPointer.smoothShift+=(targetShift-kPointer.smoothShift)*0.5;
-      const newView=Math.max(K_VIEW_MIN,Math.min(K_VIEW_MAX,Math.round(kPointer.smoothView)));
-      /* 以啟動時中心為錨：縮放圍繞中心，平移移動中心，錨點不漂移 */
-      const center=kPointer.center-kPointer.smoothShift;
-      let newEnd=Math.round(center+newView/2);
-      const minEnd=Math.min(newView,kCandles.length);
-      newEnd=Math.max(minEnd,Math.min(kCandles.length,newEnd));
-      if(newView!==kView||newEnd!==(kEnd===null?kCandles.length:kEnd)){
-        kView=newView;
-        kEnd=newEnd>=kCandles.length?null:newEnd;
-        setDragMode(true);
-        if(!kPointer.rafPending){
-          kPointer.rafPending=true;
-          requestAnimationFrame(()=>{if(kPointer)kPointer.rafPending=false;updateKCrosshair();});
-        }
-      }
+      kPointer.targetView=Math.max(K_VIEW_MIN,Math.min(K_VIEW_MAX,
+        kPointer.startView*Math.exp(dy/380)));
+      kPointer.targetShift=dx*1.6*kPointer.count/plotW;
       kCross=idxFromEvent(e);
     });
     const endPointer=()=>{
@@ -463,6 +485,7 @@ function bindStockInfoEvents(){
       if(kPointer.timer)clearTimeout(kPointer.timer);
       const tap=!kPointer.moved&&Date.now()-kPointer.startT<300;
       const dragged=kPointer.drag,scrolled=kPointer.scrolling;
+      if(dragged){kPointer.released=true;return;} /* 動畫滑順收尾到目標後自行結束 */
       kPointer=null;
       setDragMode(false);
       /* 輕點固定該日；拖曳後停在該段；捲頁不動十字線；
