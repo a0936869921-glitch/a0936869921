@@ -462,7 +462,8 @@
   .k-values{font-size:13px;line-height:1.3;min-height:1.3em}
   .k-values .kv{display:inline-block;white-space:nowrap;margin-right:10px}
   .k-pos{color:#9fb0c3;font-size:12px;line-height:1.3;margin:2px 0 0}
-  .k-canvas{width:100%;display:block;background:#05080f;border-radius:6px;touch-action:pan-y}
+  .k-canvas{width:100%;display:block;background:#05080f;border-radius:6px;touch-action:none}
+  #k-chart-wrap.k-drag-mode .k-canvas{outline:2px solid #f5a623;outline-offset:-2px}
   /* 圖放大且一屏看完（使用者 2026-12-15）：三格合計55dvh，第一張最多；
      加數值列/日期列/說明約190px，可視高660-852px皆不溢出不捲動 */
   .k-main{height:clamp(198px,30dvh,256px)}.k-sub{height:clamp(80px,12.5dvh,106px)}
@@ -2767,11 +2768,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.13"></script>
+<script src="/kchart.js?v=2026-12-17.14"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.13";
+const APP_VERSION = "2026-12-17.14";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

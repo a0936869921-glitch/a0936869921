@@ -79,7 +79,8 @@ function effectiveIndSettings(){
   return eff;
 }
 let kPeriod="d",kCache={},kMeta=null,kCandles=[],kEnd=null,kCross=null,kLoading=false,kError="",kPointer=null,kFetchedAt=0;
-const kView=60; /* 顯示根數固定 60（使用者 2026-12-15 拿掉 60/120/全部/最新按鈕） */
+let kView=60; /* 顯示根數預設 60；長按圖表上下滑移縮放 20–200 根（使用者 2026-12-17） */
+const K_VIEW_MIN=20,K_VIEW_MAX=200;
 let kUpdating=false,kUpdateStatus="";
 const K_PAD_L=6,K_PAD_R=56;
 function kVisibleRange(){
@@ -310,7 +311,7 @@ function renderStockInfo(){
       </div>
       ${kError?`<div class="si-meta error">K線載入失敗：${esc(kError)} <button type="button" id="k-retry">重試</button></div>`:
         kCandles.length?`<div id="k-chart-wrap">${panelsHtml}</div>
-        <div class="si-legend">‹ › 一格一格跳、« » 跳 10 根（長按連續跳），或選日期直接跳到該日；左右拖曳圖表看更早／更晚線型，十字線與開高低收量同步。紅漲綠跌。</div>`
+        <div class="si-legend">手勢：按住圖表 0.5 秒進入拖曳模式，左右滑移平移、上下滑移放大縮小（目前顯示 <span id="k-view-count">${kView}</span> 根），放開結束；未按住直接上下滑是捲頁。‹ › 一格一格跳、« » 跳 10 根，或選日期跳到該日。紅漲綠跌。</div>`
         :`<div class="si-meta" style="min-height:240px;padding-top:16px">${kLoading?"載入K線中…":"尚無K線資料"}</div>`}
     </div>`;
   });
@@ -332,7 +333,7 @@ function bindStockInfoEvents(){
   const periods=document.getElementById("k-periods");
   if(periods)periods.addEventListener("click",e=>{
     const b=e.target.closest("[data-kperiod]");if(!b||b.dataset.kperiod===kPeriod)return;
-    kPeriod=b.dataset.kperiod;kCross=null;kEnd=null;
+    kPeriod=b.dataset.kperiod;kCross=null;kEnd=null;kView=60;
     const cached=kCache[lookupCode+":"+kPeriod];
     if(cached)applyKline(cached);else{kCandles=[];kMeta=null;}
     renderStockInfo();
@@ -371,43 +372,86 @@ function bindStockInfoEvents(){
       const i=Math.floor((e.clientX-rect.left-K_PAD_L)/plotW*count);
       return Math.max(start,Math.min(end-1,start+i));
     };
+    /* 手勢（使用者 2026-12-17）：按住 0.5 秒進拖曳模式，左右平移、上下縮放
+       （上滑放大=根數變少、下滑縮小=根數變多，20–200 根，三格同步）；
+       未按住直接上下滑＝捲頁（canvas touch-action:none，手動模擬捲動，
+       否則瀏覽器 pan-y 會在長按後把垂直移動當捲頁取消 pointer，無法縮放）。 */
+    const setDragMode=on=>{
+      wrap.classList.toggle("k-drag-mode",!!on);
+      const vc=document.getElementById("k-view-count");
+      if(vc)vc.textContent=kView;
+    };
     wrap.addEventListener("pointerdown",e=>{
       if(e.target.closest(".k-step"))return; /* 箭頭/日期列不觸發十字線 */
       const{start,end}=kVisibleRange();
-      kPointer={startX:e.clientX,startY:e.clientY,startT:Date.now(),moved:false,panning:false,
-                startEnd:end,count:end-start};
+      kPointer={startX:e.clientX,startY:e.clientY,lastY:e.clientY,startT:Date.now(),
+                moved:false,drag:false,scrolling:false,timer:null,
+                startEnd:end,count:end-start,startView:kView,
+                center:start+(end-start)/2};
       if(wrap.setPointerCapture&&e.pointerId!==undefined){
         try{wrap.setPointerCapture(e.pointerId);}catch(_){}}
       kCross=idxFromEvent(e);updateKCrosshair();
+      kPointer.timer=setTimeout(()=>{
+        if(!kPointer||kPointer.moved)return;
+        kPointer.drag=true;
+        /* 啟動瞬間以目前位置為基準，避免跳動 */
+        kPointer.startX=kPointer.lastX!==undefined?kPointer.lastX:kPointer.startX;
+        kPointer.startY=kPointer.lastY;
+        const r=kVisibleRange();
+        kPointer.startEnd=r.end;kPointer.count=r.end-r.start;
+        kPointer.startView=kView;kPointer.center=r.start+(r.end-r.start)/2;
+        setDragMode(true);
+        if(navigator.vibrate)navigator.vibrate(15);
+      },500);
     });
     wrap.addEventListener("pointermove",e=>{
       if(!kPointer)return;
+      kPointer.lastX=e.clientX;
       const dx=e.clientX-kPointer.startX,dy=e.clientY-kPointer.startY;
-      if(Math.abs(dx)>8)kPointer.moved=true;
-      /* 水平拖曳超過門檻＝平移圖表看更早/更晚線型（抓著圖拖：往右拖看更早）；
-         小幅移動只移十字線。全部顯示（kView>=根數）時無可平移，只移十字線。 */
-      if(!kPointer.panning&&Math.abs(dx)>12&&Math.abs(dx)>=Math.abs(dy)&&kView<kCandles.length)
-        kPointer.panning=true;
-      if(kPointer.panning){
-        e.preventDefault();
-        const rect=wrap.getBoundingClientRect();
-        const plotW=Math.max(1,rect.width-K_PAD_L-K_PAD_R);
-        const dxEff=dx-Math.sign(dx)*12;
-        const shift=Math.round(dxEff*kPointer.count/plotW);
-        const minEnd=Math.min(kView,kCandles.length);
-        const newEnd=Math.max(minEnd,Math.min(kCandles.length,kPointer.startEnd-shift));
-        kEnd=newEnd>=kCandles.length?null:newEnd;
+      if(!kPointer.drag){
+        if(Math.abs(dx)>10||Math.abs(dy)>10){
+          kPointer.moved=true;
+          if(kPointer.timer){clearTimeout(kPointer.timer);kPointer.timer=null;}
+          if(!kPointer.scrolling&&Math.abs(dy)>Math.abs(dx))kPointer.scrolling=true;
+        }
+        if(kPointer.scrolling){
+          /* 未按住上下滑：捲頁，不攔截 */
+          window.scrollBy(0,kPointer.lastY-e.clientY);
+          kPointer.lastY=e.clientY;
+          return;
+        }
+        kPointer.lastY=e.clientY;
+        if(kPointer.moved){kCross=idxFromEvent(e);updateKCrosshair();}
+        return;
       }
+      /* 拖曳模式：左右平移＋上下縮放，可同時 */
+      e.preventDefault();
+      kPointer.moved=true;
+      const rect=wrap.getBoundingClientRect();
+      const plotW=Math.max(1,rect.width-K_PAD_L-K_PAD_R);
+      const newView=Math.max(K_VIEW_MIN,Math.min(K_VIEW_MAX,
+        Math.round(kPointer.startView*Math.exp(dy/180))));
+      const shift=Math.round(dx*kPointer.count/plotW);
+      /* 以啟動時中心為錨：縮放圍繞中心，平移移動中心 */
+      const center=kPointer.center-shift;
+      let newEnd=Math.round(center+newView/2);
+      const minEnd=Math.min(newView,kCandles.length);
+      newEnd=Math.max(minEnd,Math.min(kCandles.length,newEnd));
+      kView=newView;
+      kEnd=newEnd>=kCandles.length?null:newEnd;
+      setDragMode(true);
       kCross=idxFromEvent(e);updateKCrosshair();
     });
     const endPointer=()=>{
       if(!kPointer)return;
+      if(kPointer.timer)clearTimeout(kPointer.timer);
       const tap=!kPointer.moved&&Date.now()-kPointer.startT<300;
-      const panned=kPointer.panning;
+      const dragged=kPointer.drag,scrolled=kPointer.scrolling;
       kPointer=null;
-      /* 輕點固定該日；拖曳平移後停在該段（十字線留在手指處），不跳回最新；
+      setDragMode(false);
+      /* 輕點固定該日；拖曳後停在該段；捲頁不動十字線；
          小幅十字線滑動放開回最新段顯示 */
-      if(!tap&&!panned){kCross=null;updateKCrosshair();}
+      if(!tap&&!dragged&&!scrolled){kCross=null;updateKCrosshair();}
     };
     wrap.addEventListener("pointerup",endPointer);
     wrap.addEventListener("pointercancel",endPointer);
