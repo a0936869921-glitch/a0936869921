@@ -263,7 +263,7 @@ function renderStockInfo(){
   const market=(q&&q.market)||(d&&d.market)||(kMeta&&kMeta.market);
   const last=kCandles.length?kCandles[kCandles.length-1]:null;
   const liveQ=(typeof liveByCode!=="undefined")?liveByCode.get(code):null;
-  const price=q?q.price:(last?last.close:(liveQ&&liveQ.available?liveQ.price:null));
+  const price=(q&&q.price!==null&&q.price!==undefined)?q.price:(last?last.close:(liveQ&&liveQ.available?liveQ.price:(q?q.prevClose:null)));
   const change=q?q.change:(liveQ&&liveQ.available?liveQ.change:null),changePct=q?q.changePct:(liveQ&&liveQ.available?liveQ.changePct:null);
   const cls=change>0?"si-up":change<0?"si-down":"si-flat";
   const sign=change>0?"+":"";

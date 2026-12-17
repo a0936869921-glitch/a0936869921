@@ -2050,9 +2050,19 @@ async function loadLookup(code, fresh) {
     return true;
   } catch (e) {
     if (lookupCode !== code) return false;
-    if (!quoteData) showStockError(code, e);
-    else document.getElementById("lookup-summary").innerHTML =
-      `<span class="error">報價更新失敗：${esc(e.message)}（顯示上次資料）</span>`;
+    // 報價失敗不整塊蓋掉：技術判讀/K線/列表價還在就保留畫面，
+    // 只在摘要列標示失敗＋重試（8472 判讀有出來、報價逾時被整塊蓋掉的修法）
+    const hasOther = quoteData || techData ||
+      (typeof kCandles !== "undefined" && kCandles.length) ||
+      (typeof liveByCode !== "undefined" && liveByCode.get(code));
+    if (!hasOther) { showStockError(code, e); return false; }
+    if (typeof renderStockInfo === "function") { try { renderStockInfo(); } catch (_) {} }
+    const sum = document.getElementById("lookup-summary");
+    sum.innerHTML = `<span class="error">即時報價更新失敗：${esc(e.message)}` +
+      `${quoteData ? "（顯示上次報價）" : "（先顯示技術判讀/K線）"}，30 秒後自動重試。</span> ` +
+      `<button type="button" id="quote-retry">重試報價</button>`;
+    const rb = document.getElementById("quote-retry");
+    if (rb) rb.addEventListener("click", () => loadLookup(code, true));
     return false;
   }
 }
@@ -2757,11 +2767,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.12"></script>
+<script src="/kchart.js?v=2026-12-17.13"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.12";
+const APP_VERSION = "2026-12-17.13";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

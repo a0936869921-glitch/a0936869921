@@ -15,6 +15,23 @@ const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]);
 
 const cache = new Map(); // code -> { at, payload }
 
+// 市場別對照（stocks.json 官方產業別清單）：上櫃股先試 otc_，
+// 避免先等上市 tse_ 卡住才輪到上櫃（8472 納維康逾時主因）。
+let MARKET_BY_CODE = {};
+try {
+  for (const [c, , m] of require("../stocks.json").stocks || []) MARKET_BY_CODE[c] = m;
+} catch (_) { MARKET_BY_CODE = {}; }
+
+// 每個來源都有硬逾時：MIS 卡住不能拖到前端 15 秒逾時，
+// 要留時間給 Yahoo 備援（MIS 4s + 另一市場 2.5s + Yahoo 3.5s + 2.5s < 15s）。
+async function fetchT(url, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: ctrl.signal });
+  } finally { clearTimeout(timer); }
+}
+
 function num(v) {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : null;
@@ -40,12 +57,12 @@ function withChange(price, prevClose) {
   return { change, changePct };
 }
 
-async function fetchMis(exchange, code) {
+async function fetchMis(exchange, code, ms) {
   const exCh = `${exchange}_${code}.tw`;
   const url =
     "https://mis.twse.com.tw/stock/api/getStockInfo.jsp" +
     `?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`;
-  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+  const resp = await fetchT(url, ms || 4000);
   if (!resp.ok) throw new Error(`MIS HTTP ${resp.status}`);
   const data = await resp.json();
   const msgs = Array.isArray(data.msgArray) ? data.msgArray : [];
@@ -87,13 +104,16 @@ function fromMis(code, exchange, m) {
   };
 }
 
-async function fetchYahoo(code) {
-  for (const [suffix, market] of [["TW", "TWSE"], ["TWO", "TPEx"]]) {
+async function fetchYahoo(code, marketHint) {
+  const order = marketHint === "TPEx"
+    ? [["TWO", "TPEx"], ["TW", "TWSE"]]
+    : [["TW", "TWSE"], ["TWO", "TPEx"]];
+  for (const [suffix, market] of order) {
     try {
       const url =
         `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}.${suffix}` +
         "?interval=1m&range=1d";
-      const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+      const resp = await fetchT(url, suffix === order[0][0] ? 3500 : 2500);
       if (!resp.ok) continue;
       const data = await resp.json();
       const result = data && data.chart && data.chart.result && data.chart.result[0];
@@ -187,10 +207,13 @@ module.exports = async (req, res) => {
 
     let quote = null;
     let misError = "";
-    // 先試上市 tse_，抓不到再試上櫃 otc_（6446/6515/6805 是 tse_，第一步就抓得到）
-    for (const exchange of ["tse", "otc"]) {
+    // 依市場別先試正確前綴（上櫃先 otc_、上市先 tse_），每步有逾時，
+    // MIS 全失敗再 Yahoo 備援，總時間控制在前端 15 秒逾時之內。
+    const marketHint = MARKET_BY_CODE[code];
+    const exchanges = marketHint === "TPEx" ? ["otc", "tse"] : ["tse", "otc"];
+    for (const [i, exchange] of exchanges.entries()) {
       try {
-        const m = await fetchMis(exchange, code);
+        const m = await fetchMis(exchange, code, i === 0 ? 4000 : 2500);
         if (m) {
           quote = fromMis(code, exchange, m);
           break;
@@ -199,7 +222,20 @@ module.exports = async (req, res) => {
         misError = String(err && err.message ? err.message : err);
       }
     }
-    if (!quote) quote = await fetchYahoo(code);
+    if (!quote || quote.price === null) {
+      // MIS 有回但無成交價（冷門股 z="-"）也走 Yahoo 備援拿價格
+      const y = await fetchYahoo(code, marketHint);
+      if (y && (y.price !== null || !quote)) quote = y;
+    }
+    if (!quote && hit) {
+      // 全來源失敗但有舊快取：回舊資料標示，不讓前端整塊失敗
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).json({ ...hit.payload, stale: true,
+        note: "即時來源暫時抓不到，顯示上次報價（" +
+          new Date(hit.at).toLocaleTimeString("zh-TW", { timeZone: "Asia/Taipei", hour12: false }) +
+          "），30 秒後自動更新。非投資建議。" });
+      return;
+    }
     if (!quote) {
       res.status(404).json({
         error: `查無代號 ${code} 的資料，請確認代號是否正確（上市/上櫃/ETF 皆可查）。` +

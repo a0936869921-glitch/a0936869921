@@ -43,7 +43,7 @@ let cachedAt = 0;
 async function fetchYahoo(code, exchange) {
   const suffix = exchange === "otc" ? "TWO" : "TW";
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}.${suffix}?interval=1m&range=1d`;
-  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(8000) });
   if (!resp.ok) throw new Error(`Yahoo HTTP ${resp.status}`);
   const data = await resp.json();
   const result = data && data.chart && data.chart.result && data.chart.result[0];
@@ -98,7 +98,7 @@ async function fetchMis(items) {
   const url =
     "https://mis.twse.com.tw/stock/api/getStockInfo.jsp" +
     `?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`;
-  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(8000) });
   if (!resp.ok) throw new Error(`MIS HTTP ${resp.status}`);
   const data = await resp.json();
   return Array.isArray(data.msgArray) ? data.msgArray : [];
