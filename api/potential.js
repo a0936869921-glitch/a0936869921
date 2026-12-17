@@ -13,3 +13,4 @@ module.exports = async (req, res) => {
     res.status(502).json({ error: "潛力股載入失敗：" + e.message });
   }
 };
+module.exports.config = { maxDuration: 60 };

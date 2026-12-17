@@ -829,7 +829,7 @@ function renderLargeRows(data) {
       const cls = q.changePct > 0 ? "up" : q.changePct < 0 ? "down" : "";
       const sign = q.changePct > 0 ? "+" : "";
       return `<tr class="clickable" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">
-        <td>${esc(q.code)} ${esc(q.name)}${q.isFinancial ? '<span class="badge obv">金融</span>' : ""}${q.lowBase ? '<span class="badge">低基期</span>' : ""}<br><small>${esc((q.factors || []).join("／"))}</small></td>
+        <td>${esc(q.code)} ${esc(q.name)}${q.isFinancial ? '<span class="badge obv">金融</span>' : ""}${q.lowBase ? '<span class="badge">低基期</span>' : ""}${q.source === "yahoo" ? '<span class="badge">備援</span>' : ""}${q.source === "official_close" ? '<span class="badge">昨收・未含今日量</span>' : ""}<br><small>${esc((q.factors || []).join("／"))}${q.priceDate ? `｜價 ${esc(q.priceDate)}${q.priceTime ? " " + esc(q.priceTime) : ""}` : ""}</small></td>
         <td>${fmt(q.price)}</td>
         <td class="${cls}">${q.changePct === null || q.changePct === undefined ? "—" : sign + q.changePct + "%"}</td>
         <td>${fmt(q.thisWeekLots)}</td>
@@ -865,7 +865,8 @@ async function load() {
     summary.textContent =
       `潛力股｜更新 ${when}｜本週 ${data.weekRange}（已過 ${data.elapsedDays} 個交易日，盤中估算）` +
       `｜趨勢向上 ${data.counts.up} 檔／趨勢向下 ${data.counts.down} 檔` +
-      `｜檢查 ${fmt(data.quoted)}／${fmt(data.universe)} 檔` +
+      `｜即時 ${fmt(data.quoted)}／${fmt(data.universe)} 檔（MIS ${fmt(data.misQuoted ?? data.quoted)}` +
+      (data.yahooQuoted ? `＋Yahoo備援 ${fmt(data.yahooQuoted)}` : "") + `）` +
       (data.missing ? `｜缺漏 ${data.missing} 檔` : "") +
       (data.stopped ? "｜即時來源限流，部分資料可能舊" : "");
     lastQuotesData = data;
@@ -991,13 +992,17 @@ async function loadSectors() {
     const sg = (v, dec) => v === null || v === undefined ? "無資料"
       : (v > 0 ? "+" : "") + Number(v).toFixed(dec === undefined ? 2 : dec);
     const topIn = (d.inflow || [])[0], topOut = (d.outflow || [])[0];
-    document.getElementById("sec-summary").innerHTML = topIn
+    document.getElementById("sec-summary").innerHTML = d.degraded && topIn
+      ? `降級顯示 ${esc(d.dataDate || "")} 昨日占比（非即時）｜占比最高 ${esc(topIn.name)} ${topIn.sharePct}%`
+      : topIn
       ? `流入 <span class="${cls(topIn.changePct)}">${esc(topIn.name)} ${sg(topIn.changePct)}%</span>` +
         (topOut ? `｜流出 <span class="${cls(topOut.changePct)}">${esc(topOut.name)} ${sg(topOut.changePct)}%</span>` : "")
       : "資料未取得";
     document.getElementById("sec-state").textContent =
       `${d.marketStatus}｜資料 ${d.dataDate || ""} ${d.dataTime || ""}｜全市場估算成交 ${d.totalAmountYi} 億元` +
-      `｜檢查 ${d.quoted}/${d.universe} 檔${d.missing ? `，缺漏 ${d.missing} 檔` : ""}` +
+      `｜檢查 ${d.quoted}/${d.universe} 檔${d.coveragePct !== undefined ? `（覆蓋 ${d.coveragePct}%）` : ""}${d.missing ? `，缺漏 ${d.missing} 檔` : ""}` +
+      (d.degradedNote ? `｜${d.degradedNote}` : "") +
+      (d.staleNote ? `｜${d.staleNote}` : "") +
       (d.stopped ? "｜來源限流已停止抓取，顯示已取得資料" : "");
     const row = (x, kind) =>
       `<button type="button" class="sec-row" data-sec="${esc(x.code)}" data-kind="${kind}">` +
@@ -1023,8 +1028,12 @@ async function loadSectors() {
       });
     } else {
       keepScroll(() => {
-        listsEl.innerHTML =
-          `<div class="sec-group-title up">資金流入前 5</div>` +
+        listsEl.innerHTML = d.degraded
+          ? `<div class="sec-group-title up">昨日成交金額占比前 5（降級顯示，非即時資金流向）</div>` +
+            (d.inflow || []).map((x) => row(x, "in")).join("") +
+            `<div class="sec-group-title down">昨日占比第 6–10</div>` +
+            (d.outflow || []).map((x) => row(x, "out")).join("")
+          : `<div class="sec-group-title up">資金流入前 5</div>` +
           (d.inflow || []).map((x) => row(x, "in")).join("") +
           `<div class="sec-group-title down">資金流出前 5</div>` +
           (d.outflow || []).map((x) => row(x, "out")).join("");
@@ -1062,8 +1071,8 @@ function renderSecCons(box, sec) {
     cons.map((c) =>
       `<button type="button" class="sec-stock" data-code="${esc(c.code)}" data-name="${esc(c.name)}" data-secname="${esc(sec.name)}">` +
       `<span>${esc(c.code)} ${esc(c.name)}</span>` +
-      `<span class="${cls(c.changePct)}">${c.price} 元（${sg(c.changePct)}%）</span>` +
-      `<span>${c.amountYi} 億元｜${c.lots.toLocaleString()} 張</span></button>`).join("") +
+      `<span class="${cls(c.changePct)}">${c.price === null || c.price === undefined ? "無資料" : c.price + " 元"}（${c.changePct === null || c.changePct === undefined ? "無資料" : sg(c.changePct) + "%"}）</span>` +
+      `<span>${c.amountYi} 億元｜${c.lots === null || c.lots === undefined ? "無資料" : c.lots.toLocaleString() + " 張"}</span></button>`).join("") +
     `</div>`;
 }
 document.getElementById("sec-lists").addEventListener("click", (e) => {
@@ -2769,11 +2778,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.18"></script>
+<script src="/kchart.js?v=2026-12-17.20"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.18";
+const APP_VERSION = "2026-12-17.20";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
