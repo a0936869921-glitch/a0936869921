@@ -287,7 +287,7 @@ function renderStockInfo(){
   const panelsHtml=[0,1,2].map(pi=>{
     if(pi>0&&!effPanels[pi].enabled)return"";
     return `<div class="k-panel"><div class="k-values" id="k-values-${pi}">${kCandles.length?kValText(pi,idx):""}</div>
-      <canvas class="k-canvas ${pi===0?"k-main":"k-sub"}" id="k-canvas-${pi}"></canvas></div>${pi===0?stepHtml:""}`;
+      <canvas class="k-canvas ${pi===0?"k-main":"k-sub"}" id="k-canvas-${pi}" draggable="false"></canvas></div>${pi===0?stepHtml:""}`;
   }).join("");
   preserveScroll(()=>{
     result.innerHTML=`<div class="stock-info" id="stock-info-box">
@@ -365,6 +365,9 @@ function bindStockInfoEvents(){
   });
   const wrap=document.getElementById("k-chart-wrap");
   if(wrap){
+    /* 長按禁用 iOS 預覽/選取浮層與右鍵選單，只進拖曳模式 */
+    ["contextmenu","dragstart","selectstart"].forEach(ev=>
+      wrap.addEventListener(ev,e=>e.preventDefault()));
     const idxFromEvent=e=>{
       const rect=wrap.getBoundingClientRect();
       const{start,end}=kVisibleRange(),count=end-start;
@@ -383,6 +386,7 @@ function bindStockInfoEvents(){
     };
     wrap.addEventListener("pointerdown",e=>{
       if(e.target.closest(".k-step"))return; /* 箭頭/日期列不觸發十字線 */
+      e.preventDefault();
       const{start,end}=kVisibleRange();
       kPointer={startX:e.clientX,startY:e.clientY,lastY:e.clientY,startT:Date.now(),
                 moved:false,drag:false,scrolling:false,timer:null,
@@ -493,7 +497,8 @@ function drawKCharts(){
     const dpr=window.devicePixelRatio||1,W=canvas.clientWidth,H=canvas.clientHeight;
     if(!W||!H)continue;
     canvas.width=W*dpr;canvas.height=H*dpr;
-    const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
+    const ctx=canvas.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,W,H);ctx.fillStyle="#05080f";ctx.fillRect(0,0,W,H);
     const padT=6,padB=pi===2||(pi===1&&!effPanels[2].enabled)?18:6;
     const plotW=W-K_PAD_L-K_PAD_R,plotH=H-padT-padB;
     const x=i=>K_PAD_L+(i-start+0.5)*(plotW/count);

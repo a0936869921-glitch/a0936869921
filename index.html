@@ -458,11 +458,13 @@
   .k-info-grid{display:grid;grid-template-columns:1.25fr 1fr 1fr 48px;gap:1px;background:rgba(255,255,255,.16);border-radius:8px;overflow:hidden}
   .k-info-grid .si-cell{background:#05080f}
   .k-icon-btn{min-height:48px;border:0;background:#101a2c;color:#fff;font-size:24px;cursor:pointer}
-  .k-panel{margin-top:4px}
-  .k-values{font-size:13px;line-height:1.3;min-height:1.3em}
+  .k-panel{margin-top:4px;position:relative}
+  /* 長按只進拖曳模式，禁用 iOS 圖片預覽/選取浮層（使用者 2026-12-17 截圖重疊） */
+  #k-chart-wrap,#k-chart-wrap *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+  .k-values{font-size:13px;line-height:1.45;min-height:1.45em;position:relative;z-index:1;background:#0b1220}
   .k-values .kv{display:inline-block;white-space:nowrap;margin-right:10px}
   .k-pos{color:#9fb0c3;font-size:12px;line-height:1.3;margin:2px 0 0}
-  .k-canvas{width:100%;display:block;background:#05080f;border-radius:6px;touch-action:none}
+  .k-canvas{width:100%;display:block;background:#05080f;border-radius:6px;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
   #k-chart-wrap.k-drag-mode .k-canvas{outline:2px solid #f5a623;outline-offset:-2px}
   /* 圖放大且一屏看完（使用者 2026-12-15）：三格合計55dvh，第一張最多；
      加數值列/日期列/說明約190px，可視高660-852px皆不溢出不捲動 */
@@ -2768,11 +2770,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.15"></script>
+<script src="/kchart.js?v=2026-12-17.16"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.15";
+const APP_VERSION = "2026-12-17.16";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
