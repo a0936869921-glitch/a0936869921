@@ -563,7 +563,7 @@
       <li>本週量＝本週已收盤日官方量＋今日即時累積量（盤中估算）；上週量＝上週一至五官方量總和</li>
       <li>分兩區：趨勢向上／趨勢向下（現價 vs 20日均線、週漲跌、近5日 OBV 方向三項多數決）</li>
       <li>每區再分價格三類：300元以下／300-800元／800元以上（依當下價格歸類）</li>
-      <li>上週量小於 500 張標「低基期」，倍數容易放大，請看張數一起判斷</li>
+      <li>上週總量 800 張以下排除，低基期小量股不列入</li>
       <li>每 60 秒更新；聊天大單回報維持暫停，你說恢復才開</li>
     </ul>
   </details>
@@ -2768,11 +2768,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.14"></script>
+<script src="/kchart.js?v=2026-12-17.15"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.14";
+const APP_VERSION = "2026-12-17.15";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
