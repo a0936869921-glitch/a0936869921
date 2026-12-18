@@ -92,7 +92,7 @@
   .summary { font-weight: 600; margin-bottom: 12px; }
   /* 底部固定分頁列（2026-12-14 改版，像原生 App 點選切換） */
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
-          display: grid; grid-template-columns: repeat(7, 1fr);
+          display: grid; grid-template-columns: repeat(6, 1fr); /* 單沖入口暫時隱藏（2026-12-18），其餘六個平均排 */
           background: rgba(13,20,32,.97); border-top: 1px solid rgba(255,255,255,.14);
           padding: 4px calc(2px + env(safe-area-inset-right))
                    calc(4px + env(safe-area-inset-bottom))
@@ -574,7 +574,8 @@
   <button type="button" data-tab="large" class="active" aria-label="首頁" title="首頁"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l9 8h-3v9h-4v-6H10v6H6v-9H3z"/></svg><span>首頁</span></button>
   <button type="button" data-tab="watch" aria-label="自選" title="自選"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.7l-5.4 2.9 1.1-6L3.2 9.4l6.1-.8z"/></svg><span>自選</span></button>
   <button type="button" data-tab="trend" aria-label="趨勢分析（OBV／布林／DMI）" title="趨勢分析"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>趨勢分析</span></button>
-  <button type="button" data-tab="daytrade" aria-label="單沖標的與當沖推薦" title="單沖標的與當沖推薦"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span>單沖</span></button>
+  <!-- 單沖入口暫時隱藏，程式與資料保留，之後要恢復再拿掉 hidden 並改回七欄 -->
+  <button type="button" data-tab="daytrade" hidden aria-hidden="true" tabindex="-1" aria-label="單沖標的與當沖推薦" title="單沖標的與當沖推薦"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span>單沖</span></button>
   <button type="button" data-tab="list" aria-label="個股列表" title="個股列表"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="4.5" cy="18" r="1.6"/></svg><span>列表</span></button>
   <button type="button" data-tab="lookup" aria-label="個股查詢" title="個股查詢"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>查詢</span></button>
   <button type="button" data-tab="alerts" aria-label="提醒" title="提醒"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 5-2 6-2 6h16s-2-1-2-6a6 6 0 0 0-6-6ZM10 19a2.2 2.2 0 0 0 4 0"/></svg><span>提醒</span></button>
@@ -912,6 +913,7 @@ async function load() {
       summary.innerHTML = `<span class="error">潛力股載入失敗：${esc(e.message)}，60 秒後自動重試。</span>`;
   }
 }
+const DAYTRADE_TAB_HIDDEN = true; // 2026-12-18 使用者要求先隱藏單沖按鈕，資料與程式保留待恢復
 let currentTab = "large";
 load();
 /* 首頁指數列：加權／上櫃 MIS 即時、台指近全期交所盤後（非即時，標時段） */
@@ -1191,7 +1193,7 @@ setInterval(() => {
   if (["obv", "lower", "upper"].includes(currentTab) && !indHistoryDate) renderIndicators(true);
   if (currentTab === "lookup" && lookupCode) loadLookup(lookupCode);
   if (currentTab === "watch" && document.getElementById("watch-edit").hidden) loadWatchlist();
-  if (currentTab === "daytrade") loadDaytrade();
+  if (!DAYTRADE_TAB_HIDDEN && currentTab === "daytrade") loadDaytrade();
 }, 30000);
 
 /* 單沖分頁：最新爆量標的＋當沖推薦排行（資料排行，非買賣建議） */
@@ -1293,7 +1295,7 @@ function applyDaytrade(data, force) {
 }
 let dtStaleTimer = null;
 async function loadDaytrade(force) {
-  if (dtLoading) return;
+  if (DAYTRADE_TAB_HIDDEN || dtLoading) return; // 入口隱藏期間不抓單沖 API
   const btn = document.getElementById("dt-refresh");
   const status = document.getElementById("dt-refresh-status");
   const summary = document.getElementById("dt-summary");
@@ -2265,6 +2267,7 @@ const TREND_SUBS = ["obv", "lower", "upper", "dmi"];
 let trendSub = "obv";
 const trendScroll = {};
 function activateTab(tab, focusLookup) {
+  if (DAYTRADE_TAB_HIDDEN && tab === "daytrade") tab = "large"; // 舊狀態/返回指向單沖時安全落到首頁
   if (tab === "trend") tab = trendSub;
   currentTab = tab;
   document.body.classList.toggle("tab-large", tab === "large");
@@ -2533,9 +2536,9 @@ document.getElementById("lookup-result").addEventListener("click", (e) => {
   if (e.target.closest("#si-prev")) { gotoStockNav(-1); return; }
   if (e.target.closest("#si-next")) { gotoStockNav(1); return; }
   if (!e.target.closest("#si-back")) return;
-  const validTabs = ["large", "watch", "obv", "lower", "upper", "daytrade", "dmi", "list", "lookup", "alerts"];
-  const backTab = validTabs.includes(returnTab) ? returnTab : "list";
-  const y = returnScrollY;
+  const validTabs = ["large", "watch", "obv", "lower", "upper", "dmi", "list", "lookup", "alerts"];
+  const backTab = validTabs.includes(returnTab) ? returnTab : "large";
+  const y = backTab === returnTab ? returnScrollY : 0;
   indHistoryDate = returnHistoryDate;
   largeGroup = returnLargeGroup;
   largePriceGroup = returnLargePriceGroup;
