@@ -18,9 +18,10 @@ const cache = new Map(); // code -> { at, payload }
 // 市場別對照（stocks.json 官方產業別清單）：上櫃股先試 otc_，
 // 避免先等上市 tse_ 卡住才輪到上櫃（8472 納維康逾時主因）。
 let MARKET_BY_CODE = {};
+let NAME_BY_CODE = {};
 try {
-  for (const [c, , m] of require("../stocks.json").stocks || []) MARKET_BY_CODE[c] = m;
-} catch (_) { MARKET_BY_CODE = {}; }
+  for (const [c, n, m] of require("../stocks.json").stocks || []) { MARKET_BY_CODE[c] = m; NAME_BY_CODE[c] = n; }
+} catch (_) { MARKET_BY_CODE = {}; NAME_BY_CODE = {}; }
 
 // 每個來源都有硬逾時：MIS 卡住不能拖到前端 15 秒逾時，
 // 要留時間給 Yahoo 備援（MIS 4s + 另一市場 2.5s + Yahoo 3.5s + 2.5s < 15s）。
@@ -201,7 +202,10 @@ module.exports = async (req, res) => {
     const hit = cache.get(code);
     if (!fresh && hit && Date.now() - hit.at < CACHE_MS) {
       res.setHeader("Cache-Control", "s-maxage=12, stale-while-revalidate=30");
-      res.status(200).json(hit.payload);
+      const cachedPayload = NAME_BY_CODE[code] && hit.payload.quote
+        ? { ...hit.payload, quote: { ...hit.payload.quote, name: NAME_BY_CODE[code] } }
+        : hit.payload;
+      res.status(200).json(cachedPayload);
       return;
     }
 
@@ -227,10 +231,13 @@ module.exports = async (req, res) => {
       const y = await fetchYahoo(code, marketHint);
       if (y && (y.price !== null || !quote)) quote = y;
     }
+    if (quote && NAME_BY_CODE[code]) quote = { ...quote, name: NAME_BY_CODE[code] };
     if (!quote && hit) {
       // 全來源失敗但有舊快取：回舊資料標示，不讓前端整塊失敗
       res.setHeader("Cache-Control", "no-store");
       res.status(200).json({ ...hit.payload, stale: true,
+        quote: hit.payload.quote && NAME_BY_CODE[code]
+          ? { ...hit.payload.quote, name: NAME_BY_CODE[code] } : hit.payload.quote,
         note: "即時來源暫時抓不到，顯示上次報價（" +
           new Date(hit.at).toLocaleTimeString("zh-TW", { timeZone: "Asia/Taipei", hour12: false }) +
           "），30 秒後自動更新。非投資建議。" });

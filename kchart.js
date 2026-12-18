@@ -260,7 +260,13 @@ function renderStockInfo(){
   if(!q&&!d&&!lookupCode)return;
   ensureKline();
   const code=(q&&q.code)||(d&&d.code)||lookupCode;
-  const name=(q&&q.name)||(d&&d.name)||(kMeta&&kMeta.name)||(typeof pendingStockName!=="undefined"?pendingStockName:"");
+  const officialName=(typeof stockIndex!=="undefined"&&Array.isArray(stockIndex))
+    ? ((stockIndex.find(st=>st.code===code)||{}).name||"") : "";
+  const pendingName=(typeof pendingStockName!=="undefined"?pendingStockName:"");
+  const hasCjk=(v)=>/[\u3400-\u9fff]/.test(String(v||""));
+  const name=officialName||(hasCjk(pendingName)?pendingName:"")||
+    [q&&q.name,d&&d.name,kMeta&&kMeta.name,pendingName].find(hasCjk)||
+    (q&&q.name)||(d&&d.name)||(kMeta&&kMeta.name)||pendingName;
   const market=(q&&q.market)||(d&&d.market)||(kMeta&&kMeta.market);
   const last=kCandles.length?kCandles[kCandles.length-1]:null;
   const liveQ=(typeof liveByCode!=="undefined")?liveByCode.get(code):null;
@@ -272,6 +278,9 @@ function renderStockInfo(){
   const sel=idx!==null?kCandles[idx]:null;
   const prev=idx!==null&&idx>0?kCandles[idx-1]:null;
   const cell=(label,val,c)=>`<div class="si-cell"><dt>${label}</dt><dd class="${c||""}">${val}</dd></div>`;
+  const shortDate=(v)=>{const t=String(v||"");
+    const m=t.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}))?/)||t.match(/^(\d{4})(\d{2})(\d{2})$/);
+    return m?`${m[2]}/${m[3]}${m[4]?" "+m[4]:""}`:t;};
   const ohlc=(label,key)=>sel?cell(label,fmt(sel[key])+kArrow(sel[key],prev?prev.close:null),kCls(sel[key],prev?prev.close:null)):cell(label,"—");
   computeAllIndicators();
   const stepHtml=kCandles.length?`<div class="k-step">
@@ -282,7 +291,7 @@ function renderStockInfo(){
           <button type="button" data-kstep="1" aria-label="往後1根">›</button>
           <button type="button" data-kstep="10" aria-label="往後10根">»</button>
         </div>
-        <div class="k-pos" id="k-pos">${sel?`選取 ${esc(sel.date)}（第 ${idx+1}／共 ${kCandles.length} 根）`:""}</div>`:"";
+        <div class="k-pos" id="k-pos">${sel?`選取 ${esc(shortDate(sel.date))}（第 ${idx+1}／共 ${kCandles.length} 根）`:""}</div>`:"";
   const effPanels=effectiveIndSettings().panels;
   const panelsHtml=[0,1,2].map(pi=>{
     if(pi>0&&!effPanels[pi].enabled)return"";
@@ -299,11 +308,11 @@ function renderStockInfo(){
       </div>
       <div class="si-price-row"><span class="si-price ${cls}">${fmt(price)}</span>
         <span class="si-change ${cls}">${change===null?"—":sign+change}　${changePct===null?"—":sign+changePct+"%"}</span></div>
-      <div class="si-meta">${q?`${esc(quoteData.marketStatus)}｜${esc(q.date||"")} ${esc(q.time||"")}｜來源：${esc(q.sourceLabel)}`:"報價載入中…"}${kMeta?`｜${esc(kMeta.periodLabel)}｜${esc(kMeta.sourceLabel)}｜${esc(kMeta.statusLabel)}`:""}</div>
+      <div class="si-meta">${q?`${esc(quoteData.marketStatus)}｜${esc(shortDate(q.date||""))} ${esc(q.time||"")}｜來源：${esc(q.sourceLabel)}`:"報價載入中…"}${kMeta?`｜${esc(kMeta.periodLabel)}｜${esc(kMeta.sourceLabel)}｜${esc(kMeta.statusLabel)}`:""}</div>
       <nav class="k-periods" id="k-periods">${K_PERIODS.map(([p,label])=>
         `<button type="button" data-kperiod="${p}" class="${p===kPeriod?"active":""}">${label}</button>`).join("")}</nav>
       <div class="k-info-grid">
-        ${cell("日期",sel?esc(sel.date):"—")}${ohlc("開","open")}${ohlc("低","low")}
+        ${cell("日期",sel?esc(shortDate(sel.date)):"—","si-date")}${ohlc("開","open")}${ohlc("低","low")}
         <button type="button" class="k-icon-btn" id="k-gear" aria-label="技術指標設定">⚙</button>
         ${cell("量",sel&&sel.volumeLots!==null&&sel.volumeLots!==undefined?fmt(sel.volumeLots)+" "+((kMeta&&kMeta.volumeUnit)||"張")+kArrow(sel.volumeLots,prev?prev.volumeLots:null):"—",sel?kCls(sel.volumeLots,prev?prev.volumeLots:null):"")}
         ${ohlc("高","high")}${ohlc("收","close")}

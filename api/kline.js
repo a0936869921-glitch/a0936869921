@@ -17,15 +17,17 @@ const MINUTE = {
 };
 const PERIOD_LABEL = { d: "日線", w: "週線", m: "月線" };
 let STOCK_MARKET = null;
-function stockMarket(code) {
+let STOCK_NAME = null;
+function stockIndexMaps() {
   if (!STOCK_MARKET) {
-    STOCK_MARKET = new Map();
+    STOCK_MARKET = new Map(); STOCK_NAME = new Map();
     try {
-      for (const [c, , m] of require("../stocks.json").stocks) STOCK_MARKET.set(c, m);
+      for (const [c, n, m] of require("../stocks.json").stocks) { STOCK_MARKET.set(c, m); STOCK_NAME.set(c, n); }
     } catch (e) { /* 無索引時走探測 */ }
   }
-  return STOCK_MARKET.get(code) || null;
 }
+function stockMarket(code) { stockIndexMaps(); return STOCK_MARKET.get(code) || null; }
+function stockName(code) { stockIndexMaps(); return STOCK_NAME.get(code) || ""; }
 
 function num(v) {
   if (v === null || v === undefined) return null;
@@ -203,7 +205,10 @@ module.exports = async (req, res) => {
     const key = code + ":" + period;
     const fresh = String((req.query && req.query.fresh) || "") === "1";
     const hit = cache.get(key);
-    if (!fresh && hit && Date.now() - hit.at < ttl) { res.status(200).json(hit.payload); return; }
+    if (!fresh && hit && Date.now() - hit.at < ttl) {
+      res.status(200).json(stockName(code) ? { ...hit.payload, name: stockName(code) } : hit.payload);
+      return;
+    }
 
     const now = taipeiNow();
     const mins = now.getHours() * 60 + now.getMinutes();
@@ -262,7 +267,7 @@ module.exports = async (req, res) => {
         if (period !== "d") sourceLabel += `，${PERIOD_LABEL[period]}由日線聚合`;
       }
       const payload = {
-        code, name, market, period,
+        code, name: stockName(code) || name, market, period,
         periodLabel: isMinute ? MINUTE[period].label + "線" : PERIOD_LABEL[period],
         source, sourceLabel, intraday, estimated, volumeUnit,
         statusLabel: code === "TXFUT" ? "期交所盤後資料（非即時）"
@@ -294,7 +299,7 @@ module.exports = async (req, res) => {
       source = "yahoo";
       sourceLabel = `Yahoo Finance ${cfg.label}線（可能延遲）`;
       estimated = intraday;
-      if (quote) name = quote.name;
+      if (quote) name = stockName(code) || quote.name;
     } else {
       /* 日線基準跨 d/w/m 共用快取（10分鐘），切週期不用重抓18個月官方資料；
          盤中即時報價與官方歷史平行抓，縮短點開等待 */
@@ -324,7 +329,7 @@ module.exports = async (req, res) => {
       candles = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
       const quote = await quotePromise;
       if (quote) {
-        name = quote.name;
+        name = stockName(code) || quote.name;
         const lastDate = candles[candles.length - 1].date;
         if (quote.date && quote.date > lastDate) {
           candles.push({
@@ -347,7 +352,7 @@ module.exports = async (req, res) => {
     }
 
     const payload = {
-      code, name, market, period,
+      code, name: stockName(code) || name, market, period,
       periodLabel: isMinute ? MINUTE[period].label + "線" : PERIOD_LABEL[period],
       source, sourceLabel, intraday, estimated,
       statusLabel: estimated ? "盤中估算（最後一根含即時價）" : "以最後收盤為準",

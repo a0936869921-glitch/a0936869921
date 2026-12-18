@@ -278,7 +278,8 @@
   /* 個股資訊（深色版面，仿券商 app 資訊頁樣式，不含商標/下單） */
   #lookup-result { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }
   .stock-info { background: #0d1420; color: #e8edf5; border-radius: 14px;
-            padding: 14px 14px 26px; max-width: 720px; }
+            padding: 14px 12px 26px; max-width: 720px; overflow-x: hidden; }
+  .stock-info, .stock-info * { min-width: 0; }
   .si-back-row { margin-bottom: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
   .si-nav-btn { font: inherit; font-size: 22px; font-weight: 800; line-height: 1;
             width: 48px; height: 44px; min-height: 44px; padding: 0;
@@ -298,7 +299,7 @@
   .si-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .si-source { display: inline-block; vertical-align: middle; padding: 2px 9px;
             border-radius: 999px; background: #37474f; color: #fff;
-            font-size: .82rem; font-weight: 800; white-space: nowrap; }
+            font-size: .82rem; font-weight: 800; max-width: 100%; overflow-wrap: anywhere; }
   .si-source.src-golden { background: #ffd600; color: #000; }
   .si-source.src-death { background: #f4511e; color: #fff; }
   .si-source.src-obv { background: #1565c0; color: #fff; }
@@ -310,7 +311,7 @@
             border: 1px solid #fff; background: #fff;
             color: #000; cursor: pointer; flex-shrink: 0; }
   .si-back:active { background: #e0e0e0; }
-  .si-name { font-size: 1.55rem; font-weight: 800; line-height: 1.15; }
+  .si-name { font-size: 1.55rem; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
   .si-code { color: #9fb0c3; font-size: 1rem; font-weight: 600; margin-left: 6px; }
   .si-market { display: inline-block; vertical-align: middle; margin-left: 6px;
             padding: 1px 7px; border-radius: 4px; background: #1f6feb;
@@ -319,23 +320,24 @@
   .si-price { font-size: 2.5rem; font-weight: 800; line-height: 1.05; }
   .si-change { font-size: 1.25rem; font-weight: 700; }
   .si-up { color: #ff5252; } .si-down { color: #2ee66b; } .si-flat { color: #e8edf5; }
-  .si-meta { color: #9fb0c3; font-size: .82rem; margin-bottom: 8px; }
-  .si-table { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
+  .si-meta { color: #9fb0c3; font-size: .82rem; margin-bottom: 8px; overflow-wrap: anywhere; line-height: 1.55; }
+  .si-table { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1px;
             background: rgba(255,255,255,.14); border-radius: 8px; overflow: hidden; }
-  .si-cell { background: #141e2e; padding: 7px 10px; }
+  .si-cell { background: #141e2e; padding: 7px 6px; overflow: hidden; }
   .si-cell dt { color: #9fb0c3; font-size: .8rem; }
-  .si-cell dd { margin: 0; font-size: 1.05rem; font-weight: 700; }
-  .si-values { margin: 10px 0 2px; font-size: .95rem; line-height: 1.65; }
+  .si-cell dd { margin: 0; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+  .si-cell dd.si-date { white-space: nowrap; font-size: clamp(13px,3.8vw,16px); }
+  .si-values { margin: 10px 0 2px; font-size: .95rem; line-height: 1.65; overflow-wrap: anywhere; }
   .si-values b { color: #9fb0c3; font-weight: 600; margin-right: 6px; }
   .si-values .v5 { color: #ffd54f; } .si-values .v20 { color: #ba68c8; }
   .si-values .v60 { color: #4dd0e1; } .si-values .vb { color: #b0bec5; }
   #tech-chart { width: 100%; height: clamp(380px, 62vh, 500px); display: block; }
-  .si-legend { font-size: .82rem; color: #9fb0c3; margin: 4px 0 14px; line-height: 1.5; }
+  .si-legend { font-size: .82rem; color: #9fb0c3; margin: 4px 0 14px; line-height: 1.5; overflow-wrap: anywhere; }
   @media (max-width: 480px) {
     .si-price { font-size: 2.2rem; }
     .si-name { font-size: 1.4rem; }
     #tech-chart { height: clamp(360px, 58vh, 460px); }
-    .si-table { grid-template-columns: repeat(4, 1fr); }
+    .si-table { grid-template-columns: repeat(4, minmax(0,1fr)); }
     .si-cell dd { font-size: .98rem; }
   }
   #lookup-technical { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }
@@ -356,6 +358,32 @@
   .list-filters button { font: inherit; font-size: 16px; min-height: 44px; flex: 0 0 auto; padding: 9px 16px; border-radius: 999px;
             border: 1px solid rgba(128,128,128,.5); background: transparent; color: inherit; cursor: pointer; }
   .list-filters button.active { background: #e65100; border-color: #e65100; color: #fff; font-weight: 700; }
+  /* 首頁潛力股手機一頁卡片：所有欄位在窄寬度內換行，不左右滑（2026-12-18） */
+  #panel-large, #panel-large * { min-width: 0; }
+  #summary { overflow-wrap: anywhere; line-height: 1.6; }
+  #large-groups, #large-price-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px; overflow-x: visible; }
+  #large-groups button, #large-price-groups button { width: 100%; padding: 9px 6px;
+    font-size: clamp(14px, 4.2vw, 16px); white-space: nowrap; overflow: hidden; }
+  .potential-list { border-top: 1px solid rgba(128,128,128,.3); }
+  .potential-item { display: block; width: 100%; font: inherit; text-align: left;
+    padding: 12px 4px; border: 0; border-bottom: 1px solid rgba(128,128,128,.3);
+    background: transparent; color: inherit; cursor: pointer; touch-action: pan-y; }
+  .potential-item:active { background: rgba(230,81,0,.18); }
+  .pot-head { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 10px; align-items: start; }
+  .pot-name { font-weight: 800; font-size: 1.05rem; line-height: 1.45; overflow-wrap: anywhere;
+    text-decoration: underline dotted rgba(230,81,0,.7); text-underline-offset: 3px; }
+  .pot-name .badge { text-decoration: none; white-space: nowrap; }
+  .pot-price { text-align: right; font-weight: 800; white-space: nowrap; line-height: 1.35; }
+  .pot-change { display: block; font-size: .92rem; font-weight: 700; }
+  .pot-factors { display: block; margin-top: 4px; opacity: .8; font-size: .92rem;
+    line-height: 1.55; overflow-wrap: anywhere; }
+  .pot-stats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 4px 12px; margin-top: 7px; font-size: .95rem; line-height: 1.5; }
+  .pot-stat { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pot-stat span { opacity: .72; }
+  .pot-stat b { font-weight: 800; }
+  .potential-empty { padding: 16px 4px; border-bottom: 1px solid rgba(128,128,128,.3); }
   #stock-list { list-style: none; margin: 0; padding: 0; max-width: 560px;
             border: 1px solid rgba(128,128,128,.35); border-radius: 12px; overflow: hidden; }
   #stock-list li { content-visibility: auto; contain-intrinsic-size: auto 52px; }
@@ -451,19 +479,18 @@
   @media(max-width:480px){.watch-head,.watch-row{grid-template-columns:1.15fr .8fr .95fr .85fr;padding:11px 10px}.watch-name{font-size:1.05rem}.watch-price,.watch-vol{font-size:1.02rem}}
   
   /* K線三區塊＋週期列＋技術指標設定（圖一/圖二） */
-  .k-periods{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;background:#101a2c;border-radius:8px;margin:8px 0}
-  .k-periods::-webkit-scrollbar{display:none}
-  .k-periods button{flex:1 0 auto;min-width:52px;min-height:46px;font:inherit;font-size:16px;border:0;border-bottom:3px solid transparent;background:transparent;color:#dbe6f5;cursor:pointer}
+  .k-periods{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:1px;overflow-x:hidden;background:#101a2c;border-radius:8px;margin:8px 0}
+  .k-periods button{min-width:0;min-height:46px;padding:0 1px;font:inherit;font-size:clamp(13px,4vw,16px);white-space:nowrap;border:0;border-bottom:3px solid transparent;background:transparent;color:#dbe6f5;cursor:pointer}
   .k-periods button.active{color:#2f9bff;border-bottom-color:#2f9bff;font-weight:700}
-  .k-info-grid{display:grid;grid-template-columns:1.25fr 1fr 1fr 48px;gap:1px;background:rgba(255,255,255,.16);border-radius:8px;overflow:hidden}
+  .k-info-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr) 46px;gap:1px;background:rgba(255,255,255,.16);border-radius:8px;overflow:hidden}
   .k-info-grid .si-cell{background:#05080f}
   .k-icon-btn{min-height:48px;border:0;background:#101a2c;color:#fff;font-size:24px;cursor:pointer}
   .k-panel{margin-top:4px;position:relative}
   /* 長按只進拖曳模式，禁用 iOS 圖片預覽/選取浮層（使用者 2026-12-17 截圖重疊） */
   #k-chart-wrap,#k-chart-wrap *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
-  .k-values{font-size:13px;line-height:1.45;min-height:1.45em;position:relative;z-index:1;background:#0b1220}
-  .k-values .kv{display:inline-block;white-space:nowrap;margin-right:10px}
-  .k-pos{color:#9fb0c3;font-size:12px;line-height:1.3;margin:2px 0 0}
+  .k-values{font-size:13px;line-height:1.45;min-height:1.45em;position:relative;z-index:1;background:#0b1220;overflow-wrap:anywhere}
+  .k-values .kv{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-right:10px}
+  .k-pos{color:#9fb0c3;font-size:12px;line-height:1.3;margin:2px 0 0;overflow-wrap:anywhere}
   .k-canvas{width:100%;display:block;background:#05080f;border-radius:6px;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
   #k-chart-wrap.k-drag-mode .k-canvas{outline:2px solid #f5a623;outline-offset:-2px}
   /* 圖放大且一屏看完（使用者 2026-12-15）：三格合計55dvh，第一張最多；
@@ -502,7 +529,7 @@
   .ind-flag input{width:26px;height:26px}
   .ind-save-params{font:inherit;font-size:16px;font-weight:700;min-height:48px;padding:10px 18px;border:0;border-radius:8px;background:#2f9bff;color:#fff;cursor:pointer}
   .ind-edit-msg{color:#b91c1c;font-weight:700}
-  @media(max-width:480px){.k-info-grid{grid-template-columns:1.2fr 1fr 1fr 46px}}
+  @media(max-width:480px){.k-info-grid{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 44px}}
   @media(max-width:360px){.k-step{gap:3px}.k-step button{flex-basis:40px;min-width:40px;padding:0}.k-step input[type=date]{min-width:0;padding:4px 2px;font-size:15px}}
   .perf-box{margin:0 0 12px;border:1px solid rgba(128,128,128,.4);border-radius:10px;background:#0d1420;color:#e8edf5}
   .perf-box summary{min-height:48px;display:flex;align-items:center;padding:0 12px;font-weight:700;cursor:pointer}
@@ -580,15 +607,7 @@
     <button type="button" data-price="300-800元">300-800元</button>
     <button type="button" data-price="800元以上">800元以上</button>
   </div>
-  <div class="wrap" id="large-wrap">
-  <table>
-    <thead><tr>
-      <th>代號／名稱</th><th>價格（元）</th><th>漲跌幅</th>
-      <th>本週量（張）</th><th>上週量（張）</th><th>倍數（倍）</th><th>市值（億元）</th>
-    </tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
-  </div>
+  <div class="potential-list" id="rows" aria-label="潛力股名單"></div>
   <div class="notes" id="large-notes">
     <p>潛力股：本週累積量大於上週總量 2.5 倍列入，分趨勢向上／向下，每區再分 300元以下／300-800元／800元以上。點任一檔看技術分析，返回回到原本趨勢、價格分類與位置。</p>
     <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
@@ -825,19 +844,33 @@ function renderLargeRows(data) {
     b.classList.toggle("active", g === largePriceGroup);
   });
   const scrollState = captureScroll();
+  const priceTimeText = (q) => {
+    if (!q.priceDate) return "";
+    const m = String(q.priceDate).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const date = m ? `${m[2]}/${m[3]}` : q.priceDate;
+    const time = q.priceTime ? String(q.priceTime).slice(0, 5) : "";
+    return `價格時間 ${date}${time ? " " + time : ""}`;
+  };
   document.getElementById("rows").innerHTML = rows.length ? rows.map((q) => {
       const cls = q.changePct > 0 ? "up" : q.changePct < 0 ? "down" : "";
       const sign = q.changePct > 0 ? "+" : "";
-      return `<tr class="clickable" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">
-        <td>${esc(q.code)} ${esc(q.name)}${q.isFinancial ? '<span class="badge obv">金融</span>' : ""}${q.lowBase ? '<span class="badge">低基期</span>' : ""}${q.source === "yahoo" ? '<span class="badge">備援</span>' : ""}${q.source === "official_close" ? '<span class="badge">昨收・未含今日量</span>' : ""}<br><small>${esc((q.factors || []).join("／"))}${q.priceDate ? `｜價 ${esc(q.priceDate)}${q.priceTime ? " " + esc(q.priceTime) : ""}` : ""}</small></td>
-        <td>${fmt(q.price)}</td>
-        <td class="${cls}">${q.changePct === null || q.changePct === undefined ? "—" : sign + q.changePct + "%"}</td>
-        <td>${fmt(q.thisWeekLots)}</td>
-        <td>${fmt(q.lastWeekLots)}</td>
-        <td>${q.multiple}倍</td>
-        <td>${q.marketCapYi === null || q.marketCapYi === undefined ? "—" : fmt(q.marketCapYi)}</td>
-      </tr>`;
-    }).join("") : `<tr><td colspan="7">此趨勢／價格分類目前無股票</td></tr>`;
+      const badges = `${q.isFinancial ? '<span class="badge obv">金融</span>' : ""}${q.lowBase ? '<span class="badge">低基期</span>' : ""}${q.source === "yahoo" ? '<span class="badge">備援</span>' : ""}${q.source === "official_close" ? '<span class="badge">昨收・未含今日量</span>' : ""}`;
+      const factors = (q.factors || []).join("／");
+      const ptime = priceTimeText(q);
+      return `<button type="button" class="potential-item" data-code="${esc(q.code)}" data-name="${esc(q.name)}" title="點選看技術分析">
+        <span class="pot-head">
+          <span class="pot-name">${esc(q.code)} ${esc(q.name)}${badges}</span>
+          <span class="pot-price">${q.price === null || q.price === undefined ? "—" : fmt(q.price) + " 元"}<span class="pot-change ${cls}">${q.changePct === null || q.changePct === undefined ? "—" : sign + q.changePct + "%"}</span></span>
+        </span>
+        <span class="pot-factors">${esc(factors)}${factors && ptime ? "｜" : ""}${esc(ptime)}</span>
+        <span class="pot-stats">
+          <span class="pot-stat"><span>本週量</span> <b>${fmt(q.thisWeekLots)} 張</b></span>
+          <span class="pot-stat"><span>上週量</span> <b>${fmt(q.lastWeekLots)} 張</b></span>
+          <span class="pot-stat"><span>倍數</span> <b>${q.multiple} 倍</b></span>
+          <span class="pot-stat"><span>市值</span> <b>${q.marketCapYi === null || q.marketCapYi === undefined ? "—" : fmt(q.marketCapYi) + " 億元"}</b></span>
+        </span>
+      </button>`;
+    }).join("") : `<div class="potential-empty">此趨勢／價格分類目前無股票</div>`;
   restoreScroll(scrollState);
 }
 document.getElementById("large-groups").addEventListener("click", (e) => {
@@ -1827,6 +1860,7 @@ let lookupCode = "";
 /* 使用者主動點選/查詢時，定位到技術分析區一次；30 秒自動更新不捲動 */
 let pendingTechScroll = false;
 let quoteData = null;
+let techData = null;
 let returnTab = "list";
 let stockSource = { label: "查詢", cls: "" };
 /* 上一檔/下一檔：進入個股時擷取來源名單順序快照，跳轉不覆寫返回位置 */
@@ -2055,8 +2089,11 @@ async function loadLookup(code, fresh) {
     quoteData = d;
     stockLocalCache.set(code, { quote: d });
     const q = d.quote || {};
+    const officialName = (stockIndex || []).find((st) => st.code === code)?.name || "";
+    const displayName = officialName || (/[\u3400-\u9fff]/.test(pendingStockName) ? pendingStockName : (q.name || ""));
+    const qDate = /^\d{8}$/.test(q.date || "") ? `${q.date.slice(4,6)}/${q.date.slice(6,8)}` : (q.date || "");
     document.getElementById("lookup-summary").textContent =
-      `${q.code || code} ${q.name || ""}｜${d.marketStatus || ""}｜${q.date || ""} ${q.time || ""}｜每 30 秒自動更新`;
+      `${q.code || code} ${displayName}｜${d.marketStatus || ""}｜${qDate} ${q.time || ""}｜每 30 秒自動更新`;
     try { renderStockInfo(); } catch (e) { showStockError(code, e); }
     return true;
   } catch (e) {
@@ -2778,11 +2815,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-17.21"></script>
+<script src="/kchart.js?v=2026-12-18.1"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-17.21";
+const APP_VERSION = "2026-12-18.1";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

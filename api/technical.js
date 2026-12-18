@@ -10,13 +10,15 @@ const MONTHS = 8; // 抓近 8 個月，確保 >= 120 個交易日算 60 日均�
 const TSE_OVERRIDE = new Set(["6446", "6515", "6805"]); // MIS tse_ 前綴、分類屬上櫃
 const cache = new Map();
 let STOCK_MARKET = null;
-function stockMarket(code) {
+let STOCK_NAME = null;
+function stockIndexMaps() {
   if (!STOCK_MARKET) {
-    STOCK_MARKET = new Map();
-    try { for (const [c, , m] of require("../stocks.json").stocks) STOCK_MARKET.set(c, m); } catch (e) {}
+    STOCK_MARKET = new Map(); STOCK_NAME = new Map();
+    try { for (const [c, n, m] of require("../stocks.json").stocks) { STOCK_MARKET.set(c, m); STOCK_NAME.set(c, n); } } catch (e) {}
   }
-  return STOCK_MARKET.get(code) || null;
 }
+function stockMarket(code) { stockIndexMaps(); return STOCK_MARKET.get(code) || null; }
+function stockName(code) { stockIndexMaps(); return STOCK_NAME.get(code) || ""; }
 const { isIndexCode, INDEX_DEFS, fetchIndexDaily, fetchIndexQuote } = require("../lib/indices");
 
 function num(v) {
@@ -342,7 +344,7 @@ module.exports = async (req, res) => {
     const hit = cache.get(code);
     if (hit && Date.now() - hit.at < CACHE_MS) {
       res.setHeader("Cache-Control", "public, s-maxage=600, stale-while-revalidate=3600");
-      res.status(200).json(hit.payload); return;
+      res.status(200).json(stockName(code) ? { ...hit.payload, name: stockName(code) } : hit.payload); return;
     }
     const stale = hit ? hit.payload : null;
     const misPromise = isIndexCode(code) ? null : fetchMisQuote(code).catch(() => null);
@@ -369,7 +371,7 @@ module.exports = async (req, res) => {
     if (!got) {
       if (stale) {
         res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=3600");
-        res.status(200).json({ ...stale, stale: true,
+        res.status(200).json({ ...stale, name: stockName(code) || stale.name, stale: true,
           statusLabel: (stale.statusLabel || "") + "｜快取判讀（來源暫時逾時）" });
         return;
       }
@@ -400,7 +402,7 @@ module.exports = async (req, res) => {
       quote = await misPromise;
     }
     if (quote) {
-      name = quote.name;
+      name = stockName(code) || quote.name;
       const lastDate = candles[candles.length - 1].date;
       if (quote.date && quote.date > lastDate) {
         candles.push({
@@ -419,6 +421,7 @@ module.exports = async (req, res) => {
       }
     }
 
+    if (!isIndexCode(code)) name = stockName(code) || name;
     const { candles: view, indicators } = compute(candles);
     const payload = {
       code, name, market: got.market, source, sourceLabel,
