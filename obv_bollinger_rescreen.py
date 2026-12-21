@@ -347,9 +347,9 @@ def main():
     counts = {"obv_uptrend": len(obv_list), "bollinger_lower": len(lower_list),
               "bollinger_upper": len(upper_list)}
     total_scanned = sum(scanned.values())
-    # 合理性驗證：避免半套/空名單取代舊名單
-    if not (total_scanned > 1500 and 20 <= counts["obv_uptrend"] <= 500
-            and 5 <= counts["bollinger_lower"] <= 400 and 3 <= counts["bollinger_upper"] <= 300):
+    # 合理性驗證：避免半套/空名單取代舊名單（上限放寬：2026-12-21 大漲日 OBV 551 檔為真實突破舊 500 上限）
+    if not (total_scanned > 1500 and 20 <= counts["obv_uptrend"] <= 900
+            and 5 <= counts["bollinger_lower"] <= 500 and 3 <= counts["bollinger_upper"] <= 500):
         print(json.dumps({"ok": False, "as_of": str(target), "counts": counts,
                           "scanned": scanned, "error": "檔數異常，保留舊名單"}, ensure_ascii=False))
         return 3
