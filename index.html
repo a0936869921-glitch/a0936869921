@@ -38,6 +38,18 @@
   .idx-sub { font-size: .72rem; color: #8fa3ba; white-space: nowrap; overflow: hidden; }
   .idx-card .up { color: #ff5252; } .idx-card .down { color: #2ee66b; }
   .idx-status { color: #888; font-size: .82rem; margin-bottom: 12px; }
+  /* TradingView 台指期近月延遲15分鐘小卡（2026-12-22 使用者選試用；iframe 隔離，失敗不拖垮首頁） */
+  .tv-box { background:#0d1420; border:1px solid rgba(128,128,128,.35); border-radius:12px;
+            padding:10px 12px; margin:0 0 12px; color:#e8edf5; box-sizing:border-box; max-width:100%; }
+  .tv-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .tv-title { font-weight:800; font-size:1rem; }
+  .tv-delay { color:#f59e0b; font-size:.8rem; font-weight:700; white-space:nowrap; }
+  .tv-frame-wrap { position:relative; height:220px; margin-top:8px; border-radius:8px; overflow:hidden; background:#131722; }
+  .tv-fallback { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+                 color:#8fa3ba; font-size:.86rem; text-align:center; padding:0 16px; }
+  .tv-frame-wrap iframe { position:relative; display:block; width:100%; height:220px; border:0; }
+  .tv-attr { color:#8fa3ba; font-size:.74rem; margin-top:6px; }
+  .tv-attr a { color:#8fa3ba; }
 /* 首頁期貨資訊欄＋明日趨勢判讀（2026-12-17 使用者要求） */
   .fut-box { background:#0d1420; border:1px solid rgba(128,128,128,.35); border-radius:12px;
              padding:10px 12px; margin:0 0 12px; color:#e8edf5; cursor:pointer; }
@@ -86,7 +98,8 @@
                    border:1px solid rgba(255,255,255,.08); border-radius:8px; padding:0 4px; }
   .sec-note { color:#8fa3ba; font-size:.74rem; margin-top:6px; line-height:1.5; }
   body:not(.tab-large) .meta, body:not(.tab-large) .idx-row,
-  body:not(.tab-large) .idx-status, body:not(.tab-large) .fut-box { display:none; }
+  body:not(.tab-large) .idx-status, body:not(.tab-large) .tv-box,
+  body:not(.tab-large) .fut-box { display:none; }
   body.tech-view .lookup-wrap { display:none; }
 
   .summary { font-weight: 600; margin-bottom: 12px; }
@@ -554,6 +567,14 @@
   <button type="button" class="idx-card" data-idx="TXFUT" data-name="台指近全"><div class="idx-name">台指近全</div><div class="idx-price">載入中…</div><div class="idx-chg"></div><div class="idx-sub">盤後資料</div></button>
 </div>
 <div class="idx-status" id="idx-status">指數載入中…點任一格看技術分析</div>
+<div class="tv-box" id="tv-box" aria-label="台指期近月 TradingView 延遲15分鐘">
+  <div class="tv-head"><span class="tv-title">台指期近月</span><span class="tv-delay">TradingView 延遲15分鐘・非即時</span></div>
+  <div class="tv-frame-wrap">
+    <div class="tv-fallback">TradingView 小卡載入中…若一直空白，可能是網路擋住，下方潛力股不受影響</div>
+    <iframe title="台指期近月（TAIFEX:TXF1!，TradingView 延遲15分鐘）" src="https://s.tradingview.com/embed-widget/mini-symbol-overview/?locale=zh_TW#%7B%22symbol%22%3A%20%22TAIFEX%3ATXF1%21%22%2C%20%22width%22%3A%20%22100%25%22%2C%20%22height%22%3A%20%22220%22%2C%20%22dateRange%22%3A%20%221D%22%2C%20%22colorTheme%22%3A%20%22dark%22%2C%20%22isTransparent%22%3A%20false%2C%20%22autosize%22%3A%20true%2C%20%22largeChartUrl%22%3A%20%22%22%2C%20%22chartOnly%22%3A%20false%7D" loading="lazy" scrolling="no" allowtransparency="true" frameborder="0"></iframe>
+  </div>
+  <div class="tv-attr">延遲15分鐘報價，僅供參考，非買賣建議。<a href="https://www.tradingview.com/symbols/TAIFEX-TXF1%21/" target="_blank" rel="noopener">TAIFEX:TXF1! by TradingView</a></div>
+</div>
 <div class="fut-box" id="fut-box">
   <div class="fut-head"><span class="fut-title">期貨</span><span class="fut-summary" id="fut-summary">載入中…</span><button type="button" class="fut-toggle" id="fut-toggle" aria-expanded="false">展開 ▾</button></div>
   <div id="fut-detail" hidden>
@@ -935,13 +956,13 @@ async function loadIndices() {
         ? `<span class="${cls}">${arrow}${Math.abs(q.change).toLocaleString("zh-TW", { minimumFractionDigits: dec, maximumFractionDigits: dec })} (${Math.abs(q.changePct).toFixed(2)}%)</span>`
         : "";
       card.querySelector(".idx-sub").textContent = !q.available ? "稍後自動重試"
-        : q.code === "TXFUT" ? `${q.date} ${q.sessionLabel}・盤後非即時`
+        : q.code === "TXFUT" ? `${String(q.date).slice(5)}${(q.sessionLabel || "").includes("夜盤") ? "夜盤" : "日盤"}・非即時`
         : `${q.date} ${q.time || ""}`;
       card.dataset.name = q.name;
     }
     const when = new Date(d.updatedAt).toLocaleTimeString("zh-TW", { hour12: false });
     document.getElementById("idx-status").textContent =
-      `指數更新 ${when}｜${d.marketStatus}｜點任一格看技術分析（台指近全為期交所盤後資料、非即時）`;
+      `指數更新 ${when}｜${d.marketStatus}｜點任一格看技術分析（台指近全為盤後收盤、非即時；下方小卡為 TradingView 延遲15分鐘）`;
   } catch (e) {
     document.getElementById("idx-status").textContent =
       `指數載入失敗：${e.message}，30 秒後自動重試`;
@@ -978,7 +999,7 @@ async function loadFutures() {
       grid.innerHTML =
         `<div>台指期近月 <b>${f.month}</b></div>` +
         `<div><b class="${cls(f.change)}">${f.price.toLocaleString()}（${sg(f.change)}／${sg(f.changePct, 2)}%）</b></div>` +
-        `<div>最後時段 ${f.date} ${f.sessionLabel}</div>` +
+        `<div>盤後資料 ${f.date} ${f.sessionLabel}收盤・非即時</div>` +
         `<div>結算日 ${f.settlementDate || "無資料"}${f.settlementDaysLeft !== null ? `（剩 ${f.settlementDaysLeft} 天）` : ""}</div>` +
         `<div>期現價差 <b class="${cls(f.basis)}">${f.basis === null ? "無資料" : `${f.basisLabel} ${sg(f.basis, 2)} 點`}</b></div>` +
         `<div>未平倉 ${f.openInterest === null ? "無資料" : f.openInterest.toLocaleString() + " 口"}（${f.openInterestDate || ""}）</div>` +
@@ -990,12 +1011,12 @@ async function loadFutures() {
     const o = d.outlook || {};
     const vcls = o.verdict === "偏多" ? "up" : o.verdict === "偏空" ? "down" : "";
     document.getElementById("fut-outlook").innerHTML =
-      `<span class="fut-verdict">明日趨勢判讀：<span class="${vcls}">${esc(o.verdict || "中性")}</span></span>` +
+      `<span class="fut-verdict">趨勢判讀（依 ${f.available ? `${f.date} ${f.sessionLabel}盤後資料` : "盤後資料"}）：<span class="${vcls}">${esc(o.verdict || "中性")}</span></span>` +
       `<div class="fut-factors">${(o.factors || []).map((x) =>
         `${esc(x.label)}（${x.pts > 0 ? "+" : ""}${x.pts}）：${esc(x.detail)}`).join("<br>")}</div>`;
     document.getElementById("fut-note").textContent = (o.note || "") + " " + (d.note || "");
     document.getElementById("fut-summary").innerHTML = f.available
-      ? `台指期 <span class="${cls(f.change)}">${f.price.toLocaleString()}（${sg(f.changePct, 2)}%）</span> 明日<span class="${vcls}">${esc(o.verdict || "中性")}</span>`
+      ? `台指期 <span class="${cls(f.change)}">${f.price.toLocaleString()}（${sg(f.changePct, 2)}%）</span> ${String(f.date).slice(5)}${(f.sessionLabel || "").includes("夜盤") ? "夜盤" : "日盤"}收盤・非即時`
       : "台指期資料未取得";
   } catch (e) {
     document.getElementById("fut-state").textContent = "期貨資訊載入失敗，30 秒後自動重試";
@@ -2818,11 +2839,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-22.1"></script>
+<script src="/kchart.js?v=2026-12-22.2"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-22.1";
+const APP_VERSION = "2026-12-22.2";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
