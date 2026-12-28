@@ -588,7 +588,7 @@
 </head>
 <body class="tab-large">
 <h1>CK誌台股天書<span class="app-version" id="app-version"></span></h1>
-<div class="meta">台股大單監控（單筆 300 張以上）｜監控 38 檔權值／上櫃熱門股（已排除 ETF 與銀行/金控股，市值超過 100 億元才編入），每 30 秒自動更新。資料來源：證交所 MIS 即時行情。OBV／布林清單為盤後篩選（2026-12-11 收盤），分頁內另有盤中即時版狀態，每 30 秒更新。</div>
+<div class="meta" id="app-meta">首頁潛力股掃描全上市櫃普通股週量（本週量大於上週 2.5 倍列入），每 60 秒更新。資料來源：證交所 MIS 即時行情＋Yahoo 備援（標示）。OBV／布林／DMI 清單為盤後篩選（<span id="meta-ind-asof">最新收盤</span>），趨勢分析分頁另有盤中即時價，每 30 秒更新。</div>
 
 <div class="idx-row" id="idx-row" aria-label="指數">
   <button type="button" class="idx-card" data-idx="TAIEX" data-name="加權指數"><div class="idx-name">加權指數</div><div class="idx-price">載入中…</div><div class="idx-chg"></div><div class="idx-sub"></div></button>
@@ -596,14 +596,11 @@
   <button type="button" class="idx-card" data-idx="TXFUT" data-name="台指近全"><div class="idx-name">台指近全</div><div class="idx-price">載入中…</div><div class="idx-chg"></div><div class="idx-sub">盤後資料</div></button>
 </div>
 <div class="idx-status" id="idx-status">指數載入中…點任一格看技術分析</div>
-<div class="tv-box" id="tv-box" aria-label="台指期近月 TradingView 延遲15分鐘">
-  <div class="tv-head"><span class="tv-title">台指期近月</span><span class="tv-delay">TradingView 延遲15分鐘・非即時</span></div>
-  <div class="tv-frame-wrap">
-    <div class="tv-fallback">TradingView 小卡載入中…若一直空白，可能是網路擋住，下方潛力股不受影響</div>
-    <iframe title="台指期近月（TAIFEX:TXF1!，TradingView 延遲15分鐘）" src="https://s.tradingview.com/embed-widget/mini-symbol-overview/?locale=zh_TW#%7B%22symbol%22%3A%20%22TAIFEX%3ATXF1%21%22%2C%20%22width%22%3A%20%22100%25%22%2C%20%22height%22%3A%20%22220%22%2C%20%22dateRange%22%3A%20%221D%22%2C%20%22colorTheme%22%3A%20%22dark%22%2C%20%22isTransparent%22%3A%20false%2C%20%22autosize%22%3A%20true%2C%20%22largeChartUrl%22%3A%20%22%22%2C%20%22chartOnly%22%3A%20false%7D" loading="lazy" scrolling="no" allowtransparency="true" frameborder="0"></iframe>
-  </div>
-  <div class="tv-attr">延遲15分鐘報價，僅供參考，非買賣建議。<a href="https://www.tradingview.com/symbols/TAIFEX-TXF1%21/" target="_blank" rel="noopener">TAIFEX:TXF1! by TradingView</a></div>
-</div>
+<button type="button" class="tv-box" id="txf-card" aria-label="台指期近月期交所盤後資料，非即時，點看技術分析" style="width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer">
+  <div class="tv-head"><span class="tv-title">台指期近月</span><span class="tv-delay">期交所盤後資料・非即時</span></div>
+  <div id="txf-card-body" style="padding:10px 12px;font-size:15px;line-height:1.7">載入中…</div>
+  <div class="tv-attr">TradingView 嵌入已被拒（該商品僅在 TradingView 上可用），改顯示期交所盤後收盤並標日期時段；免費免註冊即時台指期來源目前無可用者。點卡片看台指近全技術分析。</div>
+</button>
 <div class="fut-box" id="fut-box">
   <div class="fut-head"><span class="fut-title">期貨</span><span class="fut-summary" id="fut-summary">載入中…</span><button type="button" class="fut-toggle" id="fut-toggle" aria-expanded="false">展開 ▾</button></div>
   <div id="fut-detail" hidden>
@@ -992,7 +989,7 @@ async function loadIndices() {
     }
     const when = new Date(d.updatedAt).toLocaleTimeString("zh-TW", { hour12: false });
     document.getElementById("idx-status").textContent =
-      `指數更新 ${when}｜${d.marketStatus}｜點任一格看技術分析（台指近全為盤後收盤、非即時；下方小卡為 TradingView 延遲15分鐘）`;
+      `指數更新 ${when}｜${d.marketStatus}｜點任一格看技術分析（台指近全為期交所盤後收盤、非即時）`;
   } catch (e) {
     document.getElementById("idx-status").textContent =
       `指數載入失敗：${e.message}，30 秒後自動重試`;
@@ -1045,6 +1042,11 @@ async function loadFutures() {
       `<div class="fut-factors">${(o.factors || []).map((x) =>
         `${esc(x.label)}（${x.pts > 0 ? "+" : ""}${x.pts}）：${esc(x.detail)}`).join("<br>")}</div>`;
     document.getElementById("fut-note").textContent = (o.note || "") + " " + (d.note || "");
+    const txfBody = document.getElementById("txf-card-body");
+    if (txfBody) txfBody.innerHTML = f.available
+      ? `<b class="${cls(f.change)}" style="font-size:22px">${f.price.toLocaleString()}</b> <span class="${cls(f.change)}">${sg(f.change)}（${sg(f.changePct, 2)}%）</span><br>` +
+        `${f.date} ${f.sessionLabel}收盤・非即時｜近月 ${f.month}｜期現價差 ${f.basis === null ? "無資料" : `${f.basisLabel} ${sg(f.basis, 2)} 點`}｜成交量 ${f.volumeLots === null ? "無資料" : f.volumeLots.toLocaleString() + " 口"}`
+      : "台指期盤後資料未取得，30 秒後自動重試";
     document.getElementById("fut-summary").innerHTML = f.available
       ? `台指期 <span class="${cls(f.change)}">${f.price.toLocaleString()}（${sg(f.changePct, 2)}%）</span> ${String(f.date).slice(5)}${(f.sessionLabel || "").includes("夜盤") ? "夜盤" : "日盤"}收盤・非即時`
       : "台指期資料未取得";
@@ -1064,6 +1066,13 @@ document.getElementById("fut-toggle").addEventListener("click", () => {
 document.getElementById("fut-tech").addEventListener("click", () => {
   openStockTechnical("TXFUT", "台指近全", { label: "期貨資訊", cls: "src-obv" });
 });
+document.getElementById("txf-card").addEventListener("click", () => {
+  openStockTechnical("TXFUT", "台指近全", { label: "台指期近月", cls: "src-obv" });
+});
+fetch("/indicators.json", { cache: "no-store" }).then((r) => r.json()).then((d) => {
+  const el = document.getElementById("meta-ind-asof");
+  if (el && d.as_of) el.textContent = d.as_of + " 收盤";
+}).catch(() => {});
 
 /* 趨勢分析族群資金流向（OBV 前）：/api/sectors，60秒更新，預設收合；點族群看成分股，點個股進技術分析 */
 let secData = null;
@@ -1233,7 +1242,8 @@ let liveByCode = new Map();
 
 async function loadLive(force) {
   if (!force && liveData && Date.now() - liveFetchedAt < 25000) return liveData;
-  const r = await fetch("/api/live-indicators");
+  const r = await fetch(force ? "/api/live-indicators?force=1&t=" + Date.now() : "/api/live-indicators",
+    force ? { cache: "no-store" } : undefined);
   if (!r.ok) throw new Error("HTTP " + r.status);
   liveData = await r.json();
   liveFetchedAt = Date.now();
@@ -3012,11 +3022,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-28.1"></script>
+<script src="/kchart.js?v=2026-12-28.2"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-28.1";
+const APP_VERSION = "2026-12-28.2";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

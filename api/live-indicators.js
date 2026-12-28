@@ -44,13 +44,14 @@ function taipeiNow() {
 
 module.exports = async (req, res) => {
   try {
-    if (cachedPayload && Date.now() - cachedAt < CACHE_MS) {
+    const force = /[?&]force=1/.test(req.url || "");
+    if (!force && cachedPayload && Date.now() - cachedAt < CACHE_MS) {
       res.setHeader("Cache-Control", "s-maxage=25, stale-while-revalidate=30");
       res.status(200).json(cachedPayload);
       return;
     }
     const list = candidates();
-    const all = await fetchAllQuotes(list);
+    const all = await fetchAllQuotes(list, { force });
     const byCode = all.byCode || new Map();
 
     const quotes = list.map((i) => {
@@ -128,7 +129,8 @@ module.exports = async (req, res) => {
       cachedPayload = payload;
       cachedAt = Date.now();
     }
-    res.setHeader("Cache-Control", "s-maxage=25, stale-while-revalidate=30");
+    res.setHeader("Cache-Control", force || available.length < quotes.length * 0.5
+      ? "no-store" : "s-maxage=25, stale-while-revalidate=30");
     res.status(200).json(payload);
   } catch (err) {
     res.status(502).json({ error: String(err && err.message ? err.message : err) });
