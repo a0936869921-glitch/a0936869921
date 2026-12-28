@@ -320,9 +320,12 @@
   /* 個股資訊（深色版面，仿券商 app 資訊頁樣式，不含商標/下單） */
   #lookup-result { scroll-margin-top: calc(env(safe-area-inset-top) + 72px); }
   .stock-info { background: #0d1420; color: #e8edf5; border-radius: 14px;
-            padding: 14px 12px 26px; max-width: 720px; overflow-x: hidden; }
+            padding: 14px 12px 26px; max-width: 720px; overflow-x: hidden; overflow-x: clip; }
   .stock-info, .stock-info * { min-width: 0; }
-  .si-back-row { margin-bottom: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  /* 返回/上下檔列黏在頂部：捲到K線後仍可連續翻檔，不必滑回標題區（2026-12-28） */
+  .si-back-row { margin-bottom: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+            position: sticky; top: calc(env(safe-area-inset-top) + 4px); z-index: 40;
+            background: #0d1420; padding: 4px 0; }
   .si-nav-btn { font: inherit; font-size: 22px; font-weight: 800; line-height: 1;
             width: 48px; height: 44px; min-height: 44px; padding: 0;
             border-radius: 999px; border: 1px solid #fff;
@@ -521,7 +524,8 @@
   @media(max-width:480px){.watch-head,.watch-row{grid-template-columns:1.15fr .8fr .95fr .85fr;padding:11px 10px}.watch-name{font-size:1.05rem}.watch-price,.watch-vol{font-size:1.02rem}}
   
   /* K線三區塊＋週期列＋技術指標設定（圖一/圖二） */
-  .k-periods{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:1px;overflow-x:hidden;background:#101a2c;border-radius:8px;margin:8px 0}
+  .k-periods{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:1px;overflow-x:hidden;background:#101a2c;border-radius:8px;margin:8px 0;scroll-margin-top:calc(env(safe-area-inset-top) + 64px)}
+  #k-chart-wrap{scroll-margin-top:calc(env(safe-area-inset-top) + 64px)}
   .k-periods button{min-width:0;min-height:46px;padding:0 1px;font:inherit;font-size:clamp(13px,4vw,16px);white-space:nowrap;border:0;border-bottom:3px solid transparent;background:transparent;color:#dbe6f5;cursor:pointer}
   .k-periods button.active{color:#2f9bff;border-bottom-color:#2f9bff;font-weight:700}
   .k-info-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr) 46px;gap:1px;background:rgba(255,255,255,.16);border-radius:8px;overflow:hidden}
@@ -2076,11 +2080,15 @@ let stockNavIndex = -1;
 let returnScrollY = 0;
 let returnHistoryDate = "";
 function scrollToTechnical() {
-  const el = document.getElementById("lookup-result");
-  if (!el) return;
-  requestAnimationFrame(() => {
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
+  /* 錨點用週期列：其下就是資訊格＋K線三圖，一屏內看得到圖；
+     錨標題區頂部會讓K線落在畫面下方（2026-12-28 使用者截圖）。
+     instant（auto）不用 smooth，連續翻檔不堆疊捲動動畫。回傳是否已定位。 */
+  const el = document.getElementById("k-periods") ||
+    document.getElementById("k-chart-wrap") ||
+    document.getElementById("lookup-result");
+  if (!el) return false;
+  el.scrollIntoView({ behavior: "auto", block: "start" });
+  return true;
 }
 /* 更新查詢區 DOM 時保留捲動位置，避免頁面跳動（選取、30 秒自動更新都適用） */
 function preserveScroll(update) {
@@ -2370,7 +2378,14 @@ function startLookup(code, label, scrollToTech) {
   loadLookup(code).catch(() => {});
   if (typeof loadKline === "function") loadKline(code, kPeriod, false).catch(() => {});
   loadTechnical(code);
-  if (scrollToTech) scrollToTechnical();
+  if (scrollToTech) {
+    /* DOM 已同步渲染（骨架/快取），下一幀立刻定位到K線區並消費旗標；
+       之後 async 資料回來只原地更新，不再捲動打擾使用者 */
+    requestAnimationFrame(() => {
+      if (lookupCode === code && pendingTechScroll && scrollToTechnical())
+        pendingTechScroll = false;
+    });
+  }
 }
 /* 預抓：手指碰到個股列就先抓報價+日K，點開時多半已就緒 */
 const prefetchedAt = {};
@@ -2625,8 +2640,8 @@ function gotoStockNav(delta) {
   pendingDmiNote = returnTab === "dmi" ? buildDmiNote(target.code) : "";
   lookupInput.value = target.name ? `${target.code} ${target.name}` : target.code;
   lookupClear.hidden = false;
+  /* 不捲回頂部：startLookup 會定位到週期列/K線區，返回列 sticky 保持可翻檔 */
   startLookup(target.code, lookupInput.value, true);
-  window.scrollTo(0, 0);
 }
 function openStockTechnical(code, name, source) {
   stockSource = source || computeStockSource();
@@ -3023,11 +3038,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-28.4"></script>
+<script src="/kchart.js?v=2026-12-28.5"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-28.4";
+const APP_VERSION = "2026-12-28.5";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;

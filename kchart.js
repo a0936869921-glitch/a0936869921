@@ -321,7 +321,7 @@ function renderStockInfo(){
       ${kError?`<div class="si-meta error">K線載入失敗：${esc(kError)} <button type="button" id="k-retry">重試</button></div>`:
         kCandles.length?`<div id="k-chart-wrap">${panelsHtml}</div>
         <div class="si-legend">手勢：按住圖表 0.5 秒進入拖曳模式，左右滑移平移、上下滑移放大縮小（目前顯示 <span id="k-view-count">${kView}</span> 根），放開結束；未按住直接上下滑是捲頁。‹ › 一格一格跳、« » 跳 10 根，或選日期跳到該日。紅漲綠跌。</div>`
-        :`<div class="si-meta" style="min-height:240px;padding-top:16px">${kLoading?"載入K線中…":"尚無K線資料"}</div>`}
+        :`<div class="si-meta" style="min-height:calc(clamp(198px,30dvh,256px) + clamp(80px,12.5dvh,106px)*2 + 130px);padding-top:16px">${kLoading?"載入K線中…":"尚無K線資料"}</div>`}
     </div>`;
   });
   bindStockInfoEvents();
