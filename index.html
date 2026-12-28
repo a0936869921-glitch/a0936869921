@@ -588,7 +588,7 @@
 </head>
 <body class="tab-large">
 <h1>CK誌台股天書<span class="app-version" id="app-version"></span></h1>
-<div class="meta" id="app-meta">首頁潛力股掃描全上市櫃普通股週量（本週量大於上週 2.5 倍列入），每 60 秒更新。資料來源：證交所 MIS 即時行情＋Yahoo 備援（標示）。OBV／布林／DMI 清單為盤後篩選（<span id="meta-ind-asof">最新收盤</span>），趨勢分析分頁另有盤中即時價，每 30 秒更新。</div>
+<div class="meta" id="app-meta">首頁潛力股掃描全上市櫃普通股週量（本週日均量大於上週日均量 2.5 倍列入），每 60 秒更新。資料來源：證交所 MIS 即時行情＋Yahoo 備援（標示）。OBV／布林／DMI 清單為盤後篩選（<span id="meta-ind-asof">最新收盤</span>），趨勢分析分頁另有盤中即時價，每 30 秒更新。</div>
 
 <div class="idx-row" id="idx-row" aria-label="指數">
   <button type="button" class="idx-card" data-idx="TAIEX" data-name="加權指數"><div class="idx-name">加權指數</div><div class="idx-price">載入中…</div><div class="idx-chg"></div><div class="idx-sub"></div></button>
@@ -636,8 +636,8 @@
     <summary style="font-weight:700;cursor:pointer">潛力股條件（目前設定，點開看，要改告訴小秘書）</summary>
     <ul style="margin:8px 0 2px;padding-left:20px;line-height:1.7;font-size:14px">
       <li>掃描範圍：全上市櫃普通股（ETF、存託憑證不列；金融股列入並標「金融」）</li>
-      <li>列入條件：本週累積成交量 &gt; 上週總成交量 2.5 倍</li>
-      <li>本週量＝本週已收盤日官方量＋今日即時累積量（盤中估算）；上週量＝上週一至五官方量總和</li>
+      <li>列入條件：本週日均量 &gt; 上週日均量 2.5 倍（週五收盤等於週量比2.5倍；週初用日均才不會永遠0檔）</li>
+      <li>本週量＝本週已收盤日官方量＋今日即時累積量（盤中估算，今日當1日、倍數低估）；上週量＝上週官方量總和，假期週依實際交易日算日均；卡片倍數＝日均倍數</li>
       <li>分兩區：趨勢向上／趨勢向下（現價 vs 20日均線、週漲跌、近5日 OBV 方向三項多數決）</li>
       <li>每區再分價格三類：300元以下／300-800元／800元以上（依當下價格歸類）</li>
       <li>上週總量 800 張以下排除，低基期小量股不列入</li>
@@ -657,7 +657,7 @@
   </div>
   <div class="potential-list" id="rows" aria-label="潛力股名單"></div>
   <div class="notes" id="large-notes">
-    <p>潛力股：本週累積量大於上週總量 2.5 倍列入，分趨勢向上／向下，每區再分 300元以下／300-800元／800元以上。點任一檔看技術分析，返回回到原本趨勢、價格分類與位置。</p>
+    <p>潛力股：本週日均量大於上週日均量 2.5 倍列入（週五等於週量比），分趨勢向上／向下，每區再分 300元以下／300-800元／800元以上。點任一檔看技術分析，返回回到原本趨勢、價格分類與位置。</p>
     <p>盤後或假日顯示的是最近一個交易日的資料。本頁僅供資訊參考，非投資建議。</p>
   </div>
 </section>
@@ -915,7 +915,7 @@ function renderLargeRows(data) {
         <span class="pot-stats">
           <span class="pot-stat"><span>本週量</span> <b>${fmt(q.thisWeekLots)} 張</b></span>
           <span class="pot-stat"><span>上週量</span> <b>${fmt(q.lastWeekLots)} 張</b></span>
-          <span class="pot-stat"><span>倍數</span> <b>${q.multiple} 倍</b></span>
+          <span class="pot-stat"><span>日均倍數</span> <b>${q.multiple} 倍</b></span>
           <span class="pot-stat"><span>市值</span> <b>${q.marketCapYi === null || q.marketCapYi === undefined ? "—" : fmt(q.marketCapYi) + " 億元"}</b></span>
         </span>
       </button>`;
@@ -3023,11 +3023,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-28.3"></script>
+<script src="/kchart.js?v=2026-12-28.4"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-28.3";
+const APP_VERSION = "2026-12-28.4";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
