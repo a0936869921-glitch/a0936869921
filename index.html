@@ -947,8 +947,8 @@ async function load() {
     summary.textContent =
       `潛力股｜更新 ${when}｜本週 ${data.weekRange}（已過 ${data.elapsedDays} 個交易日，盤中估算）` +
       `｜趨勢向上 ${data.counts.up} 檔／趨勢向下 ${data.counts.down} 檔` +
-      `｜即時 ${fmt(data.quoted)}／${fmt(data.universe)} 檔（MIS ${fmt(data.misQuoted ?? data.quoted)}` +
-      (data.yahooQuoted ? `＋Yahoo備援 ${fmt(data.yahooQuoted)}` : "") + `）` +
+      `｜取得 ${fmt(data.quoted)}／${fmt(data.universe)} 檔（MIS即時 ${fmt(data.misQuoted ?? data.quoted)}` +
+      (data.yahooQuoted ? `＋Yahoo備援 ${fmt(data.yahooQuoted)}（約延遲20分鐘）` : "") + `）` +
       (data.missing ? `｜缺漏 ${data.missing} 檔` : "") +
       (data.stopped ? "｜即時來源限流，部分資料可能舊" : "");
     lastQuotesData = data;
@@ -1251,6 +1251,7 @@ async function loadLive(force) {
   return liveData;
 }
 setInterval(() => {
+  if (document.hidden) return; // 背景暫停輪詢，省電省額度，回前景下個週期自動更新
   if (["obv", "lower", "upper"].includes(currentTab) && !indHistoryDate) renderIndicators(true);
   if (currentTab === "lookup" && lookupCode) loadLookup(lookupCode);
   if (currentTab === "watch" && document.getElementById("watch-edit").hidden) loadWatchlist();
@@ -2005,7 +2006,7 @@ async function renderIndicators(forceLive) {
       : liveData
         ? `｜即時版：${liveData.marketStatus}，更新 ${new Date(liveData.updatedAt).toLocaleString("zh-TW", { hour12: false })}，候選 ${liveData.count} 檔、取得 ${liveData.availableCount} 檔` +
           (liveData.missingCount ? `、抓不到 ${liveData.missingCount} 檔` : "") +
-          (liveData.fallback && liveData.fallback.used ? `、Yahoo 備援 ${liveData.sourceCounts.yahoo} 檔` : "")
+          (liveData.fallback && liveData.fallback.used ? `、Yahoo 備援 ${liveData.sourceCounts.yahoo} 檔（約延遲20分鐘）` : "")
         : "";
     summary.textContent =
       `${view.title}｜名單日期：${data.as_of} 收盤${indHistoryDate ? "（歷史名單，價格為該日收盤，不顯示即時價）" : "（最新，盤後篩選）"}｜共 ${all.length} 檔` +
@@ -3022,11 +3023,11 @@ checkAlerts();
 setInterval(checkAlerts, 30000);
 
 </script>
-<script src="/kchart.js?v=2026-12-28.2"></script>
+<script src="/kchart.js?v=2026-12-28.3"></script>
 <script>
 // 版本檢查：主畫面 web app 回前景常沿用舊頁面，靠比對 version.json 自動更新。
 // 改版時必須同步 bump 這裡的 APP_VERSION 與 version.json 的 version（兩者一致）。
-const APP_VERSION = "2026-12-28.2";
+const APP_VERSION = "2026-12-28.3";
 document.getElementById("app-version").textContent = "v" + APP_VERSION;
 let versionCheckPending = false;
 let versionReloading = false;
